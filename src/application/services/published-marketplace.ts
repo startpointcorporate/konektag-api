@@ -2,6 +2,8 @@ import { z } from 'zod';
 import countries from 'i18n-iso-countries';
 import { ProjectionUnavailable, toPublicProfile } from '../marketplace-transactions/published-profiles.ts';
 
+const freights = { fr: 'Transport de marchandises', en: 'Freight transport' } as const;
+
 export const marketplaceQuery = z.object({
   q: z.string().trim().max(120).optional(),
   country: z.string().regex(/^[A-Z]{2}$/).refine(v => countries.isValid(v)).optional(),
@@ -72,9 +74,12 @@ export function publishedMarketplace(query: Query) {
     ) SELECT 'geography' AS kind, to_jsonb(g) AS value FROM geography g
       UNION ALL SELECT 'activity', to_jsonb(a) FROM activities a`, []);
     const countryMap = new Map<string, {code:string;count:number;cities:{id:string;name:string;count:number}[]}>();
-    const activities: {code:string;name:string;count:number}[] = [];
+    const activities: {code:string;name:string;count:number;labels?:typeof freights}[] = [];
     for (const {kind,value:v} of rows) {
-     if (kind === 'activity') { activities.push(v); continue; }
+     if (kind === 'activity') {
+       activities.push(v.code === 'Transport' ? { ...v, name: freights.fr, labels: freights } : v);
+       continue;
+     }
      const c: {code:string;count:number;cities:{id:string;name:string;count:number}[]} = countryMap.get(v.country) ?? {code:v.country,count:0,cities:[]};
      c.count += v.count;
      if (v.city) c.cities.push({id:v.city,name:v.name ?? v.city,count:v.count});
