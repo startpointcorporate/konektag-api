@@ -1,7 +1,7 @@
 import type { RouteHandler } from '../../../http';
 import pool from '../../../../infrastructure/database/pool.ts';
 
-const activities = new Set(['Restaurant', 'Hotel', 'Commerce']);
+const activities = new Set(['Restaurant', 'Hotel', 'Commerce', 'Transport']);
 
 export const GET: RouteHandler = async ({ url }) => {
   const activityCode = url.searchParams.get('activityCode');
