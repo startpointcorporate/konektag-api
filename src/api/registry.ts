@@ -176,6 +176,7 @@ export const routes = [
   { path: "/api/account/kyc-gate", pattern: new RegExp("^/api/account/kyc-gate/?$"), keys: [], methods: ["GET"], load: () => import("./routes/account/kyc-gate") },
   { path: "/api/account/payment-claims", pattern: new RegExp("^/api/account/payment-claims/?$"), keys: [], methods: ["GET","POST"], load: () => import("./routes/account/payment-claims/index") },
   { path: "/api/account/pending-transactions", pattern: new RegExp("^/api/account/pending-transactions/?$"), keys: [], methods: ["GET"], load: () => import("./routes/account/pending-transactions") },
+  { path: "/api/account/subscription-checkout", pattern: new RegExp("^/api/account/subscription-checkout/?$"), keys: [], methods: ["POST"], load: () => import("./routes/account/subscription-checkout") },
   { path: "/api/account/subscription-plans", pattern: new RegExp("^/api/account/subscription-plans/?$"), keys: [], methods: ["GET"], load: () => import("./routes/account/subscription-plans") },
   { path: "/api/account/update-profile", pattern: new RegExp("^/api/account/update-profile/?$"), keys: [], methods: ["POST"], load: () => import("./routes/account/update-profile") },
   { path: "/api/activation-campaign/current", pattern: new RegExp("^/api/activation-campaign/current/?$"), keys: [], methods: ["GET"], load: () => import("./routes/activation-campaign/current") },

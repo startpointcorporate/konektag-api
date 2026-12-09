@@ -1986,6 +1986,16 @@
     "score": 303
   },
   {
+    "path": "/api/account/subscription-checkout",
+    "file": "src/api/routes/account/subscription-checkout.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/account/subscription-checkout/?$",
+    "keys": [],
+    "score": 303
+  },
+  {
     "path": "/api/account/subscription-plans",
     "file": "src/api/routes/account/subscription-plans.ts",
     "methods": [

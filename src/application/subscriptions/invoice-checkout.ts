@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import pool from '../../infrastructure/database/pool.ts';
 import { beneficiaryTerms, originKey, validateRouting, verifyInvoice, type AuthenticatedSite } from '../link-pay/frappe-site-routing.ts';
 import { majorToMinor, minorDecimal } from '../services/pay/money-unit.ts';
+import { createSubscriptionCustomer, type CompanyDetails } from './customer.ts';
 import { upgradeProration } from './upgrade-proration.ts';
 import { networkLinkService } from '../link-pay/network-link-service.ts';
 import type { FrappeSite } from '../marketplace-transactions/frappe-site.ts';
@@ -78,8 +79,12 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
 }
 
 
-/** The caller resolves the Customer and Company on the authenticated Network before billing. */
-export async function createSubscriptionCheckout(issuer: AuthenticatedSite, site: FrappeSite, input: SubscriptionInvoiceInput) {
+export type SubscriptionCheckoutInput =
+  | (Omit<SubscriptionInvoiceInput, 'customer' | 'upgrade'> & { companyDetails: CompanyDetails })
+  | (SubscriptionInvoiceInput & { upgrade: NonNullable<SubscriptionInvoiceInput['upgrade']> });
+
+/** New purchases create the Customer before billing. Upgrades use the existing Subscription's Customer. */
+export async function createSubscriptionCheckout(issuer: AuthenticatedSite, site: FrappeSite, input: SubscriptionCheckoutInput) {
   if (issuer.key !== site.key) throw new SubscriptionInvoiceError('SUBSCRIPTION_NETWORK_MISMATCH');
   const routing = validateRouting(issuer, site.key, site.key);
   const lock = await pool.connect();
@@ -87,7 +92,10 @@ export async function createSubscriptionCheckout(issuer: AuthenticatedSite, site
     await lock.query('BEGIN');
     await lock.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`saas-purchase:${site.key}:${input.purchaseId}`]);
     const terms = await beneficiaryTerms(routing.networkSite, routing.beneficiarySite, lock);
-    const prepared = await prepareSubscriptionInvoice(site, input);
+    const invoiceInput = 'companyDetails' in input
+      ? { ...input, customer: await createSubscriptionCustomer(site, input.purchaseId, input.companyDetails) }
+      : input;
+    const prepared = await prepareSubscriptionInvoice(site, invoiceInput);
     const key = originKey(site.key, prepared.attemptKey);
     const previous = await networkLinkService.listForSiteInvoice(site.key, prepared.invoice);
     const existing = previous[0];
