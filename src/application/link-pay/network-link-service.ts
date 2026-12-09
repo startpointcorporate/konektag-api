@@ -21,6 +21,14 @@ import { enqueueSiteWebhooks } from './site-webhook-service.ts';
 
 type Db = Pick<PoolClient, 'query'>;
 
+export interface SaasPurchaseSource {
+  accountId: string;
+  purchaseId: string;
+  planName: string;
+  customer: string;
+}
+
+
 export function mapNetworkLink(row: any) {
   const expired = !row.expiration || new Date(row.expiration).getTime() <= Date.now();
   const status = row.status === 'CONSUMED' ? 'Used' : row.status === 'EXPIRED' || expired ? 'Expired'
@@ -44,8 +52,11 @@ const LINK_SELECT = `SELECT ci.*, nl.* FROM konektag.checkout_intents ci
 export const networkLinkService = {
   /** One link per origin key; a replay of the key returns it, a different invoice or amount is refused. */
   async create(params: { site: string; originKey: string; invoice: VerifiedInvoice; terms: BeneficiaryTerms;
-    description: string; expiration: Date; source?: RestaurantSource }) {
-    const { invoice, terms } = params;
+    description: string; expiration: Date; source?: RestaurantSource; saasPurchase?: SaasPurchaseSource }) {
+    const { invoice, terms, saasPurchase } = params;
+    const sourceType = saasPurchase ? 'saas_purchase' : params.source ? 'restaurant_order' : 'invoice';
+    const sourceData = saasPurchase ?? params.source;
+    if (saasPurchase && params.source) throw new Error('AMBIGUOUS_LINK_PAY_SOURCE');
     if (invoice.currency !== terms.currency) throw new Error('INVOICE_CURRENCY_MISMATCH');
     const amountMinor = majorToMinor(invoice.amountMajor, terms.currency);
     const client = await pool.connect();
@@ -61,7 +72,8 @@ export const networkLinkService = {
           || (params.source ? existing.collection_source?.attempt !== params.source.attempt
             || existing.collection_source?.posProfile !== params.source.posProfile
             || existing.collection_source?.fingerprint !== params.source.fingerprint
-            || (existing.collection_source?.collectorSite ?? params.site) !== (params.source.collectorSite ?? params.site) : existing.collection_source_type !== 'invoice'))
+            || (existing.collection_source?.collectorSite ?? params.site) !== (params.source.collectorSite ?? params.site) : existing.collection_source_type !== sourceType
+            || (saasPurchase && Object.entries(saasPurchase).some(([field, value]) => existing.collection_source?.[field] !== value))))
           throw new Error('IDEMPOTENCY_KEY_REUSED');
         return mapNetworkLink(existing);
       }
@@ -94,7 +106,7 @@ export const networkLinkService = {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb)`,
         [intent.id, params.originKey, params.site, terms.beneficiarySite, terms.networkSite, invoice.name, invoice.company,
          terms.name, terms.country, terms.currency, terms.feeMode, terms.feeRateBps, terms.approvedBy, terms.approvedAt, terms.termsHash,
-         params.source ? 'restaurant_order' : 'invoice', params.source ? JSON.stringify(params.source) : null]);
+         sourceType, sourceData ? JSON.stringify(sourceData) : null]);
       const { rows: [row] } = await client.query(`${LINK_SELECT} WHERE ci.id = $1`, [intent.id]);
       await client.query('COMMIT');
       return mapNetworkLink(row);
@@ -182,6 +194,11 @@ export const networkLinkService = {
     const { rows: [link] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_links WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (!link) throw new Error('NETWORK_LINK_NOT_FOUND');
+    if (link.collection_source_type === 'saas_purchase') {
+      if (link.collection_source?.accountId !== input.userId)
+        throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
+      throw new LinkPaySiteError('SUBSCRIPTION_SETTLEMENT_UNAVAILABLE', 503);
+    }
     const { rows: [previous] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_transactions WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (previous) return { kOperationId: previous.k_operation_id as string, transactionId: previous.id as string };
