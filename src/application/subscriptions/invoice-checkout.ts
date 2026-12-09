@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import pool from '../../infrastructure/database/pool.ts';
 import { beneficiaryTerms, originKey, validateRouting, verifyInvoice, type AuthenticatedSite } from '../link-pay/frappe-site-routing.ts';
+import { majorToMinor, minorDecimal } from '../services/pay/money-unit.ts';
+import { upgradeProration } from './upgrade-proration.ts';
 import { networkLinkService } from '../link-pay/network-link-service.ts';
 import type { FrappeSite } from '../marketplace-transactions/frappe-site.ts';
 
@@ -10,6 +12,8 @@ export interface SubscriptionInvoiceInput {
   customer: string;
   company: string;
   planName: string;
+  /** Resolved from the customer's current Subscription and the Network, server-side. */
+  upgrade?: { currentPlanName: string; at: Date; timeZone: string };
 }
 
 export class SubscriptionInvoiceError extends Error {}
@@ -20,9 +24,11 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
     .update(JSON.stringify(['saas-subscription', site.key, input.purchaseId]))
     .digest('hex');
   const reference = `KONEKTAG-SAAS-${purchaseKey}`;
-  const remarks = `Konektag SaaS — ${input.planName}`;
+  const remarks = input.upgrade
+    ? `Konektag SaaS — ${input.upgrade.currentPlanName} → ${input.planName}`
+    : `Konektag SaaS — ${input.planName}`;
   const plan = await site.get('Subscription Plan', input.planName);
-  const rate = Number(plan?.cost);
+  let rate = Number(plan?.cost);
   if (plan?.name !== input.planName || !plan.item || !plan.currency
     || plan.price_determination !== 'Fixed Rate' || !Number.isFinite(rate) || rate <= 0) {
     throw new SubscriptionInvoiceError('SUBSCRIPTION_PLAN_PRICE_UNAVAILABLE');
@@ -30,6 +36,23 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
 
   const matches = await site.list('Sales Invoice', [['po_no', '=', reference]], ['name'], 2);
   if (matches.length > 1) throw new SubscriptionInvoiceError('SUBSCRIPTION_INVOICE_AMBIGUOUS');
+  if (input.upgrade && matches.length === 0) {
+    const current = await site.get('Subscription Plan', input.upgrade.currentPlanName);
+    if (current?.name !== input.upgrade.currentPlanName || current.currency !== plan.currency
+      || current.price_determination !== 'Fixed Rate' || current.billing_interval !== 'Month'
+      || Number(current.billing_interval_count) !== 1 || plan.billing_interval !== 'Month'
+      || Number(plan.billing_interval_count) !== 1) {
+      throw new SubscriptionInvoiceError('SUBSCRIPTION_UPGRADE_PLAN_UNSUPPORTED');
+    }
+    const amount = upgradeProration({
+      currentMonthlyMinor: majorToMinor(String(current.cost), plan.currency),
+      targetMonthlyMinor: majorToMinor(String(plan.cost), plan.currency),
+      at: input.upgrade.at,
+      timeZone: input.upgrade.timeZone,
+    });
+    if (amount === 0) throw new SubscriptionInvoiceError('SUBSCRIPTION_UPGRADE_ZERO_DUE');
+    rate = Number(minorDecimal(amount, plan.currency));
+  }
   const invoice = matches.length
     ? await site.get('Sales Invoice', matches[0].name)
     : await site.insert('Sales Invoice', {
@@ -48,7 +71,7 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
     throw new SubscriptionInvoiceError('SUBSCRIPTION_INVOICE_MISMATCH');
   }
   if (invoice.docstatus === 0) {
-    if (Number(line.rate) !== rate) throw new SubscriptionInvoiceError('SUBSCRIPTION_INVOICE_PRICE_CHANGED');
+    if ((!input.upgrade && Number(line.rate) !== rate) || !(Number(line.rate) > 0)) throw new SubscriptionInvoiceError('SUBSCRIPTION_INVOICE_PRICE_CHANGED');
     await site.call('frappe.client.submit', { doc: invoice });
   }
   return { invoice: String(invoice.name), attemptKey: purchaseKey };
