@@ -9,6 +9,7 @@ export interface SubscriptionInvoiceInput {
   customer: string;
   company: string;
   planName: string;
+  salesOrder?: { name: string; item: string };
   /** Resolved from the customer's current Subscription and the Network, server-side. */
   upgrade?: { currentPlanName: string; at: Date; timeZone: string };
 }
@@ -58,12 +59,13 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
       currency: plan.currency,
       po_no: reference,
       remarks,
-      items: [{ item_code: plan.item, qty: 1, rate }],
+      items: [{ item_code: plan.item, qty: 1, rate, ...(input.salesOrder ? { sales_order: input.salesOrder.name, so_detail: input.salesOrder.item } : {}) }],
     });
   const line = invoice?.items?.[0];
   if (!invoice?.name || invoice.customer !== input.customer || invoice.company !== input.company
     || invoice.currency !== plan.currency || invoice.po_no !== reference || invoice.remarks !== remarks || invoice.items?.length !== 1
     || line?.item_code !== plan.item || Number(line?.qty) !== 1
+    || (input.salesOrder && (line.sales_order !== input.salesOrder.name || line.so_detail !== input.salesOrder.item))
     || ![0, 1].includes(invoice.docstatus)) {
     throw new SubscriptionInvoiceError('SUBSCRIPTION_INVOICE_MISMATCH');
   }

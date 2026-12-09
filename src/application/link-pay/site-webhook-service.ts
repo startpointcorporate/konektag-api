@@ -6,6 +6,7 @@ import {
 } from '../services/pay/api-payment-webhook-service.ts';
 import { siteWebhook } from './frappe-site-routing.ts';
 import { frappeSite } from '../marketplace-transactions/frappe-site.ts';
+import { completePaidSaasPurchase } from '../subscriptions/saas-payment.ts';
 import { provisionPaidSubscription } from '../subscriptions/paid-provisioning.ts';
 
 /** Signed, retryable merchant accounting integration. ERP delivery never defines payment status.
@@ -29,6 +30,7 @@ export function sitePayload(transaction: any, link: any, slug: string, roles: st
     ...(link.collection_source_type === 'restaurant_order' ? { sourceType: 'restaurant_order',
       sourceAttempt: link.collection_source.attempt, posProfile: link.collection_source.posProfile, sourceClaim: slug,
       sourceFingerprint: link.collection_source.fingerprint } : {}),
+    ...(link.collection_source_type === 'saas_purchase' ? { sourceType: 'saas_purchase' } : {}),
     issuerSite: link.issuer_site, beneficiarySite: link.beneficiary_site, networkSite: link.network_site,
     beneficiaryName: link.beneficiary_name, thirdParty: link.beneficiary_site !== link.network_site,
     currency: transaction.currency, quantityK: Number(transaction.quantity_k),
@@ -83,6 +85,14 @@ async function markFailed(delivery: Delivery, error: string, status?: number, bo
 }
 
 async function deliverClaimed(delivery: Delivery, env: NodeJS.ProcessEnv): Promise<string[]> {
+  if (delivery.payload.sourceType === 'saas_purchase') {
+    try {
+      await completePaidSaasPurchase(delivery.id, delivery.processing_lease_id, env);
+    } catch (error) {
+      await markFailed(delivery, error instanceof Error ? error.message : 'SaaS fulfillment failed');
+    }
+    return [];
+  }
   const site = siteWebhook(delivery.target_site, env);
   if (!site) { await markFailed(delivery, 'SITE_WEBHOOK_NOT_CONFIGURED'); return []; }
   let response: { status: number; body: string | null };

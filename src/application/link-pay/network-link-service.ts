@@ -26,6 +26,8 @@ export interface SaasPurchaseSource {
   purchaseId: string;
   planName: string;
   customer: string;
+  paymentAccount: string;
+  locale: 'fr' | 'en';
 }
 
 
@@ -121,6 +123,7 @@ export const networkLinkService = {
   async getBySlug(slug: string, db: Db = pool) {
     const { rows: [row] } = await db.query(`${LINK_SELECT} WHERE ci.public_id = $1 AND ci.source_type = 'payment_link'`, [slug]);
     return row ? { ...mapNetworkLink(row), checkoutIntentId: row.checkout_intent_id as string, valuation: row.quote_valuation,
+      isSaasPurchase: row.collection_source_type === 'saas_purchase',
       source: row.collection_source_type === 'restaurant_order' ? RestaurantSourceSchema.parse(row.collection_source) : null } : null;
   },
 
@@ -197,7 +200,6 @@ export const networkLinkService = {
     if (link.collection_source_type === 'saas_purchase') {
       if (link.collection_source?.accountId !== input.userId)
         throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
-      throw new LinkPaySiteError('SUBSCRIPTION_SETTLEMENT_UNAVAILABLE', 503);
     }
     const { rows: [previous] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_transactions WHERE checkout_intent_id = $1', [input.checkoutIntentId]);

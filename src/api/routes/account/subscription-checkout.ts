@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import type { RouteHandler } from '../../http';
+import { countryCodeFromInput, konektagFrappeSite, KonektagSiteError, konektagSiteErrorStatus, routeKonektagFlow } from '../../../application/shared/konektag-site.ts';
+import { LinkPaySiteError } from '../../../application/link-pay/frappe-site-routing.ts';
+import { beginSaasPayment } from '../../../application/subscriptions/saas-payment.ts';
+import pool from '../../../infrastructure/database/pool.ts';
+
 const body = z.object({
   purchaseId: z.string().uuid(),
+  paymentMethod: z.literal('link_pay'),
+  locale: z.enum(['fr', 'en']),
   planName: z.string().trim().min(1).max(140),
   companyDetails: z.object({
     name: z.string().trim().min(1).max(140),
@@ -22,6 +29,26 @@ export const POST: RouteHandler = async ({ locals, request }) => {
   if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
   const validated = body.safeParse(await request.json().catch(() => null));
   if (!validated.success) return json({ error: 'SUBSCRIPTION_CHECKOUT_INVALID' }, 400);
-  // The invoice-based Link Pay channel cannot start this checkout without billing early.
-  return json({ error: 'SUBSCRIPTION_PAYMENT_WITHOUT_INVOICE_UNAVAILABLE' }, 503);
+  try {
+    const { rows: [profile] } = await pool.query(
+      'SELECT country FROM konektag.users WHERE id=$1 AND deleted_at IS NULL', [account]);
+    const country = countryCodeFromInput(profile?.country);
+    if (!country) return json({ error: 'RESIDENCE_COUNTRY_INVALID' }, 422);
+    const route = await routeKonektagFlow('subscription-checkout', country);
+    if (countryCodeFromInput(validated.data.companyDetails.address.country) !== route.paymentCountry)
+      return json({ error: 'COMPANY_COUNTRY_NETWORK_MISMATCH' }, 422);
+    const { rows: companies } = await pool.query(
+      `SELECT frappe_company FROM konektag.legal_entities
+       WHERE country_code=$1 AND status='APPROVED' AND deleted_at IS NULL AND frappe_company IS NOT NULL`,
+      [route.paymentCountry]);
+    if (companies.length !== 1) return json({ error: 'SUBSCRIPTION_NETWORK_BILLING_UNAVAILABLE' }, 503);
+    return json(await beginSaasPayment(konektagFrappeSite(route), {
+      ...validated.data, accountId: account, company: companies[0].frappe_company,
+    }), 201);
+  } catch (error) {
+    if (error instanceof KonektagSiteError) return json({ error: error.code }, konektagSiteErrorStatus(error));
+    if (error instanceof LinkPaySiteError) return json({ error: error.code }, error.status);
+    console.error('[account/subscription-checkout]', error instanceof Error ? error.message : 'UnknownError');
+    return json({ error: 'SUBSCRIPTION_CHECKOUT_UNAVAILABLE' }, 503);
+  }
 };

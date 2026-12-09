@@ -73,7 +73,7 @@ export async function payNetworkLink(input: { link: NetworkLink; slug: string; u
     [result.transactionId]).then(({ rows }) => Promise.all(rows.map((row: any) => siteWebhookService.deliver(row.id))))
     .catch(() => undefined);
   // Optional receipt, strictly after commit; it writes no payment state.
-  const receiptSent = input.receipt ? await sendLinkPaymentReceipt({ email: input.receipt.email, slug, userId: user.id,
+  const receiptSent = input.receipt && !link.isSaasPurchase ? await sendLinkPaymentReceipt({ email: input.receipt.email, slug, userId: user.id,
     firstName: input.receipt.firstName, locale: input.receipt.locale, origin: input.receipt.origin,
     payment: { merchantName: link.beneficiary.name, amount: link.amount, currency: link.currency,
       quantityK: link.quantityK, reference: link.reference } }) : false;
