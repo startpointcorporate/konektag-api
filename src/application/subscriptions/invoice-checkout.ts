@@ -1,8 +1,5 @@
 import { createHash } from 'node:crypto';
-import pool from '../../infrastructure/database/pool.ts';
-import { beneficiaryTerms, validateRouting, type AuthenticatedSite } from '../link-pay/frappe-site-routing.ts';
 import { majorToMinor, minorDecimal } from '../services/pay/money-unit.ts';
-import { createSubscriptionCustomer, type CompanyDetails } from './customer.ts';
 import { upgradeProration } from './upgrade-proration.ts';
 import type { FrappeSite } from '../marketplace-transactions/frappe-site.ts';
 
@@ -75,40 +72,4 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
     await site.call('frappe.client.submit', { doc: invoice });
   }
   return String(invoice.name);
-}
-
-
-export type SubscriptionCheckoutInput =
-  | (Omit<SubscriptionInvoiceInput, 'customer' | 'upgrade'> & { companyDetails: CompanyDetails })
-  | (SubscriptionInvoiceInput & { upgrade: NonNullable<SubscriptionInvoiceInput['upgrade']> });
-
-/** New purchases create the Customer before billing. Upgrades use the existing Subscription's Customer. */
-export async function createSubscriptionCheckout(issuer: AuthenticatedSite, site: FrappeSite, input: SubscriptionCheckoutInput) {
-  if (issuer.key !== site.key) throw new SubscriptionInvoiceError('SUBSCRIPTION_NETWORK_MISMATCH');
-  const routing = validateRouting(issuer, site.key, site.key);
-  const lock = await pool.connect();
-  try {
-    await lock.query('BEGIN');
-    await lock.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`saas-purchase:${site.key}:${input.purchaseId}`]);
-    await beneficiaryTerms(routing.networkSite, routing.beneficiarySite, lock);
-    const invoiceInput = 'companyDetails' in input
-      ? { ...input, customer: await createSubscriptionCustomer(site, input.purchaseId, input.companyDetails) }
-      : input;
-    const invoice = await prepareSubscriptionInvoice(site, invoiceInput);
-    const payment = await site.call('konektag_360.link_pay.api.generate', { name: invoice });
-    if (payment?.state !== 'Generated' || payment.reference !== invoice || !payment.payment_request) {
-      throw new SubscriptionInvoiceError('SUBSCRIPTION_PAYMENT_REQUEST_INVALID');
-    }
-    const url = new URL(payment.payment_url);
-    if (url.protocol !== 'https:' || !/^\/pay\/l\/[a-f0-9]{16}$/.test(url.pathname)) {
-      throw new SubscriptionInvoiceError('SUBSCRIPTION_PAYMENT_LINK_INVALID');
-    }
-    await lock.query('COMMIT');
-    return { invoice, url: url.pathname };
-  } catch (error) {
-    await lock.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    lock.release();
-  }
 }
