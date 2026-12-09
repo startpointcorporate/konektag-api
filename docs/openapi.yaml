@@ -17476,6 +17476,50 @@ paths:
         - UNAUTHORIZED
         - PENDING_TRANSACTIONS_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
+  /api/account/subscription-plans:
+    get:
+      operationId: get__api_account_subscription_plans
+      summary: GET /api/account/subscription-plans
+      tags:
+        - account
+      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
+        responses and business rules. Session/API authentication and account restrictions run before the handler.
+      parameters: []
+      responses:
+        "200":
+          description: Response from the migrated handler
+          content:
+            application/json:
+              schema: &a188 {}
+        "401":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a188
+        "422":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a188
+        "503":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a188
+        default:
+          description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
+            service. See x-source and x-error-codes.
+      security:
+        - session: []
+        - userApiKey: []
+        - bearer: []
+        - keycloakOAuth: []
+      x-source: src/api/routes/account/subscription-plans.ts
+      x-error-codes:
+        - UNAUTHORIZED
+        - RESIDENCE_COUNTRY_INVALID
+        - SUBSCRIPTION_PLANS_UNAVAILABLE
+      x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
   /api/account/update-profile:
     post:
       operationId: post__api_account_update_profile
