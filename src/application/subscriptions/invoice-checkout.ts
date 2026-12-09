@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import pool from '../../infrastructure/database/pool.ts';
-import { beneficiaryTerms, originKey, validateRouting, verifyInvoice, type AuthenticatedSite } from '../link-pay/frappe-site-routing.ts';
+import { beneficiaryTerms, validateRouting, type AuthenticatedSite } from '../link-pay/frappe-site-routing.ts';
 import { majorToMinor, minorDecimal } from '../services/pay/money-unit.ts';
 import { createSubscriptionCustomer, type CompanyDetails } from './customer.ts';
 import { upgradeProration } from './upgrade-proration.ts';
-import { networkLinkService } from '../link-pay/network-link-service.ts';
 import type { FrappeSite } from '../marketplace-transactions/frappe-site.ts';
 
 export interface SubscriptionInvoiceInput {
@@ -75,7 +74,7 @@ export async function prepareSubscriptionInvoice(site: FrappeSite, input: Subscr
     if ((!input.upgrade && Number(line.rate) !== rate) || !(Number(line.rate) > 0)) throw new SubscriptionInvoiceError('SUBSCRIPTION_INVOICE_PRICE_CHANGED');
     await site.call('frappe.client.submit', { doc: invoice });
   }
-  return { invoice: String(invoice.name), attemptKey: purchaseKey };
+  return String(invoice.name);
 }
 
 
@@ -91,24 +90,21 @@ export async function createSubscriptionCheckout(issuer: AuthenticatedSite, site
   try {
     await lock.query('BEGIN');
     await lock.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`saas-purchase:${site.key}:${input.purchaseId}`]);
-    const terms = await beneficiaryTerms(routing.networkSite, routing.beneficiarySite, lock);
+    await beneficiaryTerms(routing.networkSite, routing.beneficiarySite, lock);
     const invoiceInput = 'companyDetails' in input
       ? { ...input, customer: await createSubscriptionCustomer(site, input.purchaseId, input.companyDetails) }
       : input;
-    const prepared = await prepareSubscriptionInvoice(site, invoiceInput);
-    const key = originKey(site.key, prepared.attemptKey);
-    const previous = await networkLinkService.listForSiteInvoice(site.key, prepared.invoice);
-    const existing = previous[0];
-    const link = existing ?? await networkLinkService.create({
-      site: site.key,
-      originKey: key,
-      invoice: await verifyInvoice(issuer, prepared.invoice, () => site),
-      terms,
-      description: `Facture ${prepared.invoice}`,
-      expiration: new Date(Date.now() + 7 * 86400000),
-    });
+    const invoice = await prepareSubscriptionInvoice(site, invoiceInput);
+    const payment = await site.call('konektag_360.link_pay.api.generate', { name: invoice });
+    if (payment?.state !== 'Generated' || payment.reference !== invoice || !payment.payment_request) {
+      throw new SubscriptionInvoiceError('SUBSCRIPTION_PAYMENT_REQUEST_INVALID');
+    }
+    const url = new URL(payment.payment_url);
+    if (url.protocol !== 'https:' || !/^\/pay\/l\/[a-f0-9]{16}$/.test(url.pathname)) {
+      throw new SubscriptionInvoiceError('SUBSCRIPTION_PAYMENT_LINK_INVALID');
+    }
     await lock.query('COMMIT');
-    return { invoice: prepared.invoice, url: `/pay/l/${link.url_slug}` };
+    return { invoice, url: url.pathname };
   } catch (error) {
     await lock.query('ROLLBACK').catch(() => undefined);
     throw error;
