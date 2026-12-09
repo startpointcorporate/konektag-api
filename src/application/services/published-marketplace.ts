@@ -2,7 +2,10 @@ import { z } from 'zod';
 import countries from 'i18n-iso-countries';
 import { ProjectionUnavailable, toPublicProfile } from '../marketplace-transactions/published-profiles.ts';
 
-const freights = { fr: 'Transport de marchandises', en: 'Freight transport' } as const;
+const activityLabels = new Map<string, { fr: string; en: string }>([
+  ['Transport', { fr: 'Transport de marchandises', en: 'Freight transport' }],
+  ['Services', { fr: 'Services et industries', en: 'Services and industry' }],
+]);
 
 export const marketplaceQuery = z.object({
   q: z.string().trim().max(120).optional(),
@@ -74,10 +77,11 @@ export function publishedMarketplace(query: Query) {
     ) SELECT 'geography' AS kind, to_jsonb(g) AS value FROM geography g
       UNION ALL SELECT 'activity', to_jsonb(a) FROM activities a`, []);
     const countryMap = new Map<string, {code:string;count:number;cities:{id:string;name:string;count:number}[]}>();
-    const activities: {code:string;name:string;count:number;labels?:typeof freights}[] = [];
+    const activities: {code:string;name:string;count:number;labels?:{fr:string;en:string}}[] = [];
     for (const {kind,value:v} of rows) {
      if (kind === 'activity') {
-       activities.push(v.code === 'Transport' ? { ...v, name: freights.fr, labels: freights } : v);
+       const labels = activityLabels.get(v.code);
+       activities.push(labels ? { ...v, name: labels.fr, labels } : v);
        continue;
      }
      const c: {code:string;count:number;cities:{id:string;name:string;count:number}[]} = countryMap.get(v.country) ?? {code:v.country,count:0,cities:[]};
