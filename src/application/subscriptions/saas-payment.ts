@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { PoolClient } from 'pg';
 import pool from '../../infrastructure/database/pool.ts';
 import { beneficiaryTerms, LinkPaySiteError, originKey } from '../link-pay/frappe-site-routing.ts';
@@ -8,6 +9,7 @@ import { majorToMinor, minorDecimal } from '../services/pay/money-unit.ts';
 import { sendEmail } from '../services/resend-service.ts';
 import { createSubscriptionCustomer, type CompanyDetails } from './customer.ts';
 import { prepareSubscriptionInvoice } from './invoice-checkout.ts';
+import { quoteTotal } from './tax-quote.ts';
 import { provisionPaidSubscription } from './paid-provisioning.ts';
 
 const paymentMode = 'Konektag Link Pay';
@@ -24,26 +26,6 @@ async function purchaseLock<T>(key: string, operation: (client: PoolClient) => P
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally { client.release(); }
-}
-
-async function quoteTotal(site: FrappeSite, input: {
-  company: string; currency: string; itemCode: string; quantity: number; unitMinor: number; customer?: string;
-}): Promise<NonNullable<SaasPurchaseSource['taxQuote']>> {
-  const quote = await site.call('konektag_360.link_pay.saas_quote.total', {
-    company: input.company, currency: input.currency, item_code: input.itemCode,
-    quantity: input.quantity, unit_rate: minorDecimal(input.unitMinor, input.currency),
-    ...(input.customer ? { customer: input.customer } : {}),
-  });
-  if (quote?.currency !== input.currency || !Array.isArray(quote.taxes)
-    || quote.taxes.some((row: unknown) => !row || typeof row !== 'object' || Array.isArray(row))
-    || !(quote.taxTemplate === null || typeof quote.taxTemplate === 'string')
-    || !(quote.itemTaxTemplate === null || typeof quote.itemTaxTemplate === 'string')) {
-    throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_INVALID', 503);
-  }
-  return {
-    totalMinor: majorToMinor(String(quote.grandTotal), input.currency),
-    taxTemplate: quote.taxTemplate, taxes: quote.taxes, itemTaxTemplate: quote.itemTaxTemplate,
-  };
 }
 
 export async function beginSaasPayment(site: FrappeSite, input: {
@@ -65,7 +47,7 @@ export async function beginSaasPayment(site: FrappeSite, input: {
     if (terms.currency !== plan.currency) throw new Error('SAAS_BILLING_CURRENCY_MISMATCH');
     const unitMinor = majorToMinor(String(plan.cost), plan.currency);
     const taxQuote = await quoteTotal(site, { company: input.company, currency: plan.currency,
-      itemCode: plan.item, quantity: 1, unitMinor });
+      itemCode: plan.item, quantity: 1, unitMinor, billing: input.companyDetails.address });
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
@@ -156,22 +138,28 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
       description = item.item_name || itemCode;
     }
 
+    const taxQuote = await quoteTotal(site, { company: input.company, currency: terms.currency,
+      customer: subscription.party, itemCode, quantity, unitMinor });
     if (input.action === 'renew') {
       const { rows: [previous] } = await client.query(
-        "SELECT ci.public_id, ci.status FROM konektag.link_pay_network_links l " +
+        "SELECT ci.id, ci.public_id, ci.status, l.collection_source FROM konektag.link_pay_network_links l " +
         "JOIN konektag.checkout_intents ci ON ci.id=l.checkout_intent_id " +
         "WHERE l.issuer_site=$1 AND l.collection_source_type='saas_purchase' " +
         "AND l.collection_source ? 'taxQuote' AND l.collection_source->>'action'='renew' AND l.collection_source->>'subscription'=$2 " +
         "AND l.collection_source->>'periodEnd'=$3 AND l.collection_source->>'accountId'=$4 " +
-        "AND (ci.status='CONSUMED' OR (ci.status='ISSUED' AND ci.expiration > now())) LIMIT 1",
+        "AND (ci.status='CONSUMED' OR (ci.status='ISSUED' AND ci.expiration > now())) LIMIT 1 FOR UPDATE OF ci",
         [site.key, input.subscription, periodEnd, input.accountId]);
       if (previous?.status === 'CONSUMED') throw new LinkPaySiteError('SUBSCRIPTION_RENEWAL_PROCESSING', 409);
-      if (previous) return { url: '/pay/l/' + previous.public_id };
+      if (previous) {
+        if (previous.collection_source.unitMinor === unitMinor
+          && isDeepStrictEqual(previous.collection_source.taxQuote, taxQuote)) {
+          return { url: '/pay/l/' + previous.public_id };
+        }
+        await client.query("UPDATE konektag.checkout_intents SET status='EXPIRED' WHERE id=$1", [previous.id]);
+      }
     }
     const key = createHash('sha256')
       .update(JSON.stringify([input.action, input.accountId, input.purchaseId])).digest('hex');
-    const taxQuote = await quoteTotal(site, { company: input.company, currency: terms.currency,
-      customer: subscription.party, itemCode, quantity, unitMinor });
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: terms.currency,
@@ -259,8 +247,8 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
         throw new Error('SAAS_PAID_PRICE_MISMATCH');
       const itemCode = source.itemCode ?? plan?.item;
       const quantity = source.quantity ?? 1;
-      const rate = source.unitMinor !== undefined
-        ? minorDecimal(source.unitMinor, paid.currency) : String(plan?.cost);
+      const rate = source.taxQuote?.netUnitRate ?? (source.unitMinor !== undefined
+        ? minorDecimal(source.unitMinor, paid.currency) : String(plan?.cost));
       if (!itemCode || !quantity || (source.taxQuote?.totalMinor ?? majorToMinor(rate, paid.currency) * quantity) !== Number(paid.gross_minor))
         throw new Error('SAAS_PAID_PRICE_MISMATCH');
 
@@ -269,10 +257,11 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
       const taxFields = source.taxQuote ? {
         disable_rounded_total: 1,
         ignore_pricing_rule: 1,
-        taxes_and_charges: source.taxQuote.taxTemplate,
+        taxes_and_charges: source.taxQuote.netUnitRate !== undefined ? "" : source.taxQuote.taxTemplate,
         taxes: source.taxQuote.taxes,
       } : {};
-      const itemTax = source.taxQuote?.itemTaxTemplate ? { item_tax_template: source.taxQuote.itemTaxTemplate } : {};
+      const itemTax = source.taxQuote?.netUnitRate !== undefined ? { item_tax_template: '' }
+        : source.taxQuote?.itemTaxTemplate ? { item_tax_template: source.taxQuote.itemTaxTemplate } : {};
       const sale = await submitted(site, 'Sales Order', 'po_no', reference, {
         customer: source.customer, company: paid.invoice_company, currency: paid.currency,
         po_no: reference, transaction_date: date, delivery_date: date, ...taxFields,

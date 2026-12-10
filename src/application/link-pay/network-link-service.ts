@@ -12,6 +12,8 @@ import { checkUserKycVerified } from '../services/user-kyc-gate-service.ts';
 import { beneficiaryTerms, splitAmount, type BeneficiaryTerms, type VerifiedInvoice } from './frappe-site-routing.ts';
 import { RestaurantSourceSchema, verifyRestaurantSource, releaseRestaurantSource, type RestaurantSource } from './restaurant-source.ts';
 import { LinkPaySiteError } from './frappe-site-routing.ts';
+import { frappeSite } from '../marketplace-transactions/frappe-site.ts';
+import { quoteTotal } from '../subscriptions/tax-quote.ts';
 import { enqueueSiteWebhooks } from './site-webhook-service.ts';
 
 /**
@@ -39,6 +41,7 @@ export interface SaasPurchaseSource {
   unitMinor?: number;
   taxQuote?: {
     totalMinor: number;
+    netUnitRate?: string;
     taxTemplate: string | null;
     taxes: Record<string, unknown>[];
     itemTaxTemplate: string | null;
@@ -212,15 +215,24 @@ export const networkLinkService = {
     const { rows: [link] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_links WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (!link) throw new Error('NETWORK_LINK_NOT_FOUND');
-    if (link.collection_source_type === 'saas_purchase') {
-      if (link.collection_source?.accountId !== input.userId)
-        throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
-      if (Number(link.collection_source?.taxQuote?.totalMinor) !== input.amountMinor)
-        throw new LinkPaySiteError('SUBSCRIPTION_TAX_QUOTE_REQUIRED', 409);
-    }
+    if (link.collection_source_type === 'saas_purchase' && link.collection_source?.accountId !== input.userId)
+      throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
     const { rows: [previous] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_transactions WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (previous) return { kOperationId: previous.k_operation_id as string, transactionId: previous.id as string };
+    if (link.collection_source_type === 'saas_purchase') {
+      const source = link.collection_source as SaasPurchaseSource;
+      if (!source.taxQuote?.netUnitRate || source.taxQuote.totalMinor !== input.amountMinor || !source.itemCode
+        || !source.quantity || source.unitMinor === undefined)
+        throw new LinkPaySiteError('SUBSCRIPTION_TAX_QUOTE_REQUIRED', 409);
+      const current = await quoteTotal(frappeSite(link.issuer_site), {
+        company: link.invoice_company, currency: input.currency, itemCode: source.itemCode,
+        quantity: source.quantity, unitMinor: source.unitMinor, customer: source.customer,
+        billing: source.companyDetails?.address,
+      }).catch(() => { throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_UNAVAILABLE', 503); });
+      if (!isDeepStrictEqual(current, source.taxQuote))
+        throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_CHANGED', 409);
+    }
     // Lock current API approval for this transaction; fee amounts remain frozen on the issued link.
     await beneficiaryTerms(link.network_site, link.beneficiary_site, client);
     const partyId = await resolvePointsOwner(client, input.userId);
