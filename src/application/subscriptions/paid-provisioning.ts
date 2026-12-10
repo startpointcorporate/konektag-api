@@ -10,6 +10,19 @@ export interface PaidInvoice {
   currency: string;
 }
 
+export async function applyPaidSubscription(site: FrappeSite, input: {
+  invoiceName: string; planName: string; operationId: string; subscription?: string; expectedEnd?: string;
+}): Promise<{ subscription: string; state: string }> {
+  const result = await site.call('konektag_360.lifecycle.saas.apply', {
+    invoice_name: input.invoiceName, plan_name: input.planName, operation: input.operationId,
+    ...(input.subscription ? { subscription_name: input.subscription, expected_end: input.expectedEnd } : {}),
+  });
+  if (typeof result?.subscription !== 'string' || typeof result.state !== 'string'
+    || (input.subscription && result.subscription !== input.subscription))
+    throw new Error('SAAS_PREPAID_RIGHT_INVALID');
+  return result;
+}
+
 /** Runs under the delivery transaction lock after the signed beneficiary acknowledged payment. */
 export async function provisionPaidSubscription(
   site: FrappeSite,
@@ -41,39 +54,27 @@ export async function provisionPaidSubscription(
     ], ['name'], 2);
     if (payments.length !== 1) throw new Error('SAAS_PAYMENT_REQUEST_NOT_CONFIRMED');
   }
-  const plan = await site.get('Subscription Plan', planName);
-  if (plan?.name !== planName || plan.currency !== invoice.currency
-    || invoice.items?.length !== 1 || invoice.items[0].item_code !== plan.item) {
-    throw new Error('SAAS_PAID_PLAN_MISMATCH');
-  }
-  const subscriptions = await site.list('Subscription', [['k360_access_invoice', '=', invoice.name]], ['name'], 2);
-  if (subscriptions.length > 1) throw new Error('SAAS_PAID_SUBSCRIPTION_AMBIGUOUS');
-  const subscription = subscriptions.length === 1
-    ? await site.get('Subscription', subscriptions[0].name)
-    : await site.insert('Subscription', {
-      party_type: 'Customer', party: invoice.customer, company: invoice.company,
-      k360_access_mode: 'Prepaid', k360_access_invoice: invoice.name,
-      start_date: invoice.posting_date, plans: [{ plan: planName, qty: 1 }],
-    });
-  if (!subscription?.name || subscription.party_type !== 'Customer' || subscription.party !== invoice.customer
-    || subscription.k360_access_mode !== 'Prepaid' || subscription.k360_access_invoice !== invoice.name
-    || subscription.plans?.[0]?.plan !== planName) throw new Error('SAAS_PAID_SUBSCRIPTION_MISMATCH');
+  const access = await applyPaidSubscription(site, {
+    invoiceName: invoice.name, planName, operationId: event.operationId,
+  });
+  if (access.state !== 'active') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
+  const subscription = access.subscription;
 
   // Recover the existing local request if its creation succeeded before the API response was lost.
   const requests = await site.list('Merchant Request', [
-    ['k360_it_context', 'like', '%' + subscription.name + '%'],
+    ['k360_it_context', 'like', '%' + subscription + '%'],
   ], ['name', 'k360_it_context']);
   const existing = requests.find(row => {
     try {
       const context = typeof row.k360_it_context === 'string' ? JSON.parse(row.k360_it_context) : row.k360_it_context;
-      return context?.customer === invoice.customer && context.subscription === subscription.name;
+      return context?.customer === invoice.customer && context.subscription === subscription;
     } catch { return false; }
   });
   if (existing) return;
   const customer = await site.get('Customer', invoice.customer);
-  if (customer?.name !== invoice.customer || !customer.industry) throw new Error('SAAS_IT_CUSTOMER_INVALID');
+  if (customer?.name !== invoice.customer || !customer.industry || !customer.k360_client_site) throw new Error('SAAS_IT_CUSTOMER_INVALID');
   await site.call('konektag_360.ticketing.it.create', {
-    customer: customer.name, activity: customer.industry,
+    customer: customer.name, subscription, domain: customer.k360_client_site, activity: customer.industry,
     description: 'Souscription SaaS payée — ' + invoice.name,
   });
 }

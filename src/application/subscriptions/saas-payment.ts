@@ -10,7 +10,7 @@ import { sendEmail } from '../services/resend-service.ts';
 import { createSubscriptionCustomer, type CompanyDetails } from './customer.ts';
 import { prepareSubscriptionInvoice } from './invoice-checkout.ts';
 import { quoteTotal } from './tax-quote.ts';
-import { provisionPaidSubscription } from './paid-provisioning.ts';
+import { applyPaidSubscription, provisionPaidSubscription } from './paid-provisioning.ts';
 
 const paymentMode = 'Konektag Link Pay';
 
@@ -178,38 +178,6 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
   });
 }
 
-function renewedPeriod(previousEnd: string, paidOn: string) {
-  const day = new Date(previousEnd + 'T00:00:00Z');
-  day.setUTCDate(day.getUTCDate() + 1);
-  const start = new Date(Math.max(day.getTime(), Date.parse(paidOn + 'T00:00:00Z')));
-  const startDay = start.getUTCDate();
-  const next = new Date(start);
-  next.setUTCDate(1);
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  const last = new Date(next.getTime());
-  last.setUTCMonth(last.getUTCMonth() + 1);
-  last.setUTCDate(0);
-  next.setUTCDate(Math.min(startDay, last.getUTCDate()));
-  next.setUTCDate(next.getUTCDate() - 1);
-  return { start: start.toISOString().slice(0, 10), end: next.toISOString().slice(0, 10) };
-}
-
-async function applyRenewal(site: FrappeSite, source: SaasPurchaseSource, invoice: string, paidOn: string) {
-  if (!source.subscription || !source.periodEnd) throw new Error('SAAS_RENEWAL_CONTEXT_INVALID');
-  const current = await site.get('Subscription', source.subscription);
-  if (current?.name !== source.subscription || current.party !== source.customer
-    || current.k360_access_mode !== 'Prepaid' || current.plans?.[0]?.plan !== source.planName)
-    throw new Error('SAAS_RENEWAL_SUBSCRIPTION_MISMATCH');
-  const { start, end } = renewedPeriod(source.periodEnd, paidOn);
-  if (current.k360_access_invoice === invoice && expiry(current) === end) return;
-  if (expiry(current) !== source.periodEnd) throw new Error('SAAS_RENEWAL_PERIOD_CHANGED');
-  const updated = await site.update('Subscription', source.subscription, {
-    end_date: end, current_invoice_start: start, current_invoice_end: end, k360_access_invoice: invoice,
-  });
-  if (updated?.k360_access_invoice !== invoice || expiry(updated) !== end)
-    throw new Error('SAAS_RENEWAL_NOT_APPLIED');
-}
-
 async function submitted(site: FrappeSite, type: string, referenceField: string, reference: string,
   fields: Record<string, unknown>, matches: (doc: any) => boolean) {
   const found = await site.list(type, [[referenceField, '=', reference]], ['name'], 2);
@@ -276,7 +244,8 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
         ? (await submitted(site, 'Sales Invoice', 'po_no', reference, {
           customer: customerName, company: paid.invoice_company, currency: paid.currency,
           po_no: reference, posting_date: date, ...taxFields,
-          ...(!source.action ? { remarks: `Konektag SaaS — ${source.planName}` } : {}),
+          ...(source.action === 'renew' ? { remarks: `Konektag SaaS renewal — ${source.subscription}` }
+            : !source.action ? { remarks: `Konektag SaaS — ${source.planName}` } : {}),
           items: [{ item_code: itemCode, qty: quantity, rate, sales_order: sale.name, so_detail: sale.items[0].name, ...itemTax }],
         }, doc => doc.customer === customerName && doc.company === paid.invoice_company && doc.currency === paid.currency
           && doc.items?.length === 1 && doc.items[0].sales_order === sale.name
@@ -309,7 +278,14 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
 
       const settled = await site.get('Sales Invoice', invoiceName);
       if (Number(settled.outstanding_amount) !== 0) throw new Error('SAAS_PAYMENT_INVOICE_NOT_SETTLED');
-      if (source.action === 'renew') await applyRenewal(site, { ...source, customer: customerName }, invoiceName, date);
+      if (source.action === 'renew') {
+        if (!source.subscription || !source.periodEnd) throw new Error('SAAS_RENEWAL_CONTEXT_INVALID');
+        const right = await applyPaidSubscription(site, {
+          invoiceName, planName: source.planName, operationId: paid.k_operation_id,
+          subscription: source.subscription, expectedEnd: source.periodEnd,
+        });
+        if (right.state !== 'active' && right.state !== 'scheduled') throw new Error('SAAS_RENEWAL_NOT_APPLIED');
+      }
       if (!source.action) await provisionPaidSubscription(site, {
         transactionId: paid.id, operationId: paid.k_operation_id, invoice: invoiceName,
         invoiceCompany: paid.invoice_company, linkId: '', paidAt: date, currency: paid.currency,
