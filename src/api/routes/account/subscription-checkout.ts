@@ -44,13 +44,12 @@ export const POST: RouteHandler = async ({ locals, request }) => {
     const route = await routeKonektagFlow('subscription-checkout', country);
     if ('companyDetails' in validated.data && countryCodeFromInput(validated.data.companyDetails.address.country) !== route.paymentCountry)
       return json({ error: 'COMPANY_COUNTRY_NETWORK_MISMATCH' }, 422);
-    const { rows: companies } = await pool.query(
-      `SELECT frappe_company FROM konektag.legal_entities
-       WHERE country_code=$1 AND status='APPROVED' AND deleted_at IS NULL AND frappe_company IS NOT NULL`,
-      [route.paymentCountry]);
-    if (companies.length !== 1) return json({ error: 'SUBSCRIPTION_NETWORK_BILLING_UNAVAILABLE' }, 503);
     const site = konektagFrappeSite(route);
-    const input = { accountId: account, company: companies[0].frappe_company };
+    const companies = await site.list('Company', [], ['name'], 2);
+    const company = companies[0]?.name;
+    if (companies.length !== 1 || typeof company !== 'string' || !company.trim())
+      return json({ error: 'SUBSCRIPTION_NETWORK_BILLING_UNAVAILABLE' }, 503);
+    const input = { accountId: account, company };
     const data = validated.data;
     const link = 'action' in data
       ? await beginExistingSaasPayment(site, { ...data, ...input, timeZone: route.timezone })
