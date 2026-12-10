@@ -37,6 +37,12 @@ export interface SaasPurchaseSource {
   itemCode?: string;
   quantity?: number;
   unitMinor?: number;
+  taxQuote?: {
+    totalMinor: number;
+    taxTemplate: string | null;
+    taxes: Record<string, unknown>[];
+    itemTaxTemplate: string | null;
+  };
 }
 
 
@@ -209,6 +215,8 @@ export const networkLinkService = {
     if (link.collection_source_type === 'saas_purchase') {
       if (link.collection_source?.accountId !== input.userId)
         throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
+      if (Number(link.collection_source?.taxQuote?.totalMinor) !== input.amountMinor)
+        throw new LinkPaySiteError('SUBSCRIPTION_TAX_QUOTE_REQUIRED', 409);
     }
     const { rows: [previous] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_transactions WHERE checkout_intent_id = $1', [input.checkoutIntentId]);

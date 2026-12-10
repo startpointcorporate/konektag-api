@@ -26,6 +26,26 @@ async function purchaseLock<T>(key: string, operation: (client: PoolClient) => P
   } finally { client.release(); }
 }
 
+async function quoteTotal(site: FrappeSite, input: {
+  company: string; currency: string; itemCode: string; quantity: number; unitMinor: number; customer?: string;
+}): Promise<NonNullable<SaasPurchaseSource['taxQuote']>> {
+  const quote = await site.call('konektag_360.link_pay.saas_quote.total', {
+    company: input.company, currency: input.currency, item_code: input.itemCode,
+    quantity: input.quantity, unit_rate: minorDecimal(input.unitMinor, input.currency),
+    ...(input.customer ? { customer: input.customer } : {}),
+  });
+  if (quote?.currency !== input.currency || !Array.isArray(quote.taxes)
+    || quote.taxes.some((row: unknown) => !row || typeof row !== 'object' || Array.isArray(row))
+    || !(quote.taxTemplate === null || typeof quote.taxTemplate === 'string')
+    || !(quote.itemTaxTemplate === null || typeof quote.itemTaxTemplate === 'string')) {
+    throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_INVALID', 503);
+  }
+  return {
+    totalMinor: majorToMinor(String(quote.grandTotal), input.currency),
+    taxTemplate: quote.taxTemplate, taxes: quote.taxes, itemTaxTemplate: quote.itemTaxTemplate,
+  };
+}
+
 export async function beginSaasPayment(site: FrappeSite, input: {
   accountId: string; purchaseId: string; planName: string; company: string;
   companyDetails: CompanyDetails; locale: 'fr' | 'en';
@@ -43,12 +63,16 @@ export async function beginSaasPayment(site: FrappeSite, input: {
       throw new Error('SAAS_LINK_PAY_ACCOUNT_UNAVAILABLE');
     const terms = await beneficiaryTerms(site.key, site.key, client);
     if (terms.currency !== plan.currency) throw new Error('SAAS_BILLING_CURRENCY_MISMATCH');
+    const unitMinor = majorToMinor(String(plan.cost), plan.currency);
+    const taxQuote = await quoteTotal(site, { company: input.company, currency: plan.currency,
+      itemCode: plan.item, quantity: 1, unitMinor });
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
-      invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: String(plan.cost) },
+      invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
       terms, description: plan.plan_name || plan.name, expiration: new Date(Date.now() + 7 * 86400_000),
       saasPurchase: { accountId: input.accountId, purchaseId: key, companyDetails: input.companyDetails, planName: plan.name,
-        paymentAccount: accounts[0].default_account, locale: input.locale },
+        paymentAccount: accounts[0].default_account, locale: input.locale,
+        itemCode: plan.item, quantity: 1, unitMinor, taxQuote },
     });
     return { url: '/pay/l/' + link.url_slug };
   });
@@ -137,7 +161,7 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
         "SELECT ci.public_id, ci.status FROM konektag.link_pay_network_links l " +
         "JOIN konektag.checkout_intents ci ON ci.id=l.checkout_intent_id " +
         "WHERE l.issuer_site=$1 AND l.collection_source_type='saas_purchase' " +
-        "AND l.collection_source->>'action'='renew' AND l.collection_source->>'subscription'=$2 " +
+        "AND l.collection_source ? 'taxQuote' AND l.collection_source->>'action'='renew' AND l.collection_source->>'subscription'=$2 " +
         "AND l.collection_source->>'periodEnd'=$3 AND l.collection_source->>'accountId'=$4 " +
         "AND (ci.status='CONSUMED' OR (ci.status='ISSUED' AND ci.expiration > now())) LIMIT 1",
         [site.key, input.subscription, periodEnd, input.accountId]);
@@ -146,14 +170,16 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
     }
     const key = createHash('sha256')
       .update(JSON.stringify([input.action, input.accountId, input.purchaseId])).digest('hex');
+    const taxQuote = await quoteTotal(site, { company: input.company, currency: terms.currency,
+      customer: subscription.party, itemCode, quantity, unitMinor });
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: terms.currency,
-        amountMajor: minorDecimal(unitMinor * quantity, terms.currency) },
+        amountMajor: minorDecimal(taxQuote.totalMinor, terms.currency) },
       terms, description, expiration: new Date(Date.now() + 7 * 86400_000),
       saasPurchase: { accountId: input.accountId, purchaseId: key, customer: subscription.party, planName,
         paymentAccount: accounts[0].default_account, locale: input.locale, action: input.action,
-        subscription: subscription.name, itemCode, quantity, unitMinor,
+        subscription: subscription.name, itemCode, quantity, unitMinor, taxQuote,
         ...(input.action === 'renew' ? { periodEnd } : {}) },
     });
     if (link.status !== 'Active') throw new LinkPaySiteError('SAAS_LINK_NOT_ACTIVE', 409);
@@ -226,33 +252,41 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
     if (!customerName) throw new Error('SAAS_CUSTOMER_CONTEXT_INVALID');
     source.customer = customerName;
     if (!paid.payload.saasFulfilled) {
-      const plan = source.action ? null : await site.get('Subscription Plan', source.planName);
-      if (!source.action && (plan?.name !== source.planName || plan.currency !== paid.currency
+      const plan = source.action || source.taxQuote ? null : await site.get('Subscription Plan', source.planName);
+      if (!source.action && !source.taxQuote && (plan?.name !== source.planName || plan.currency !== paid.currency
         || majorToMinor(String(plan.cost), paid.currency) !== Number(paid.gross_minor)
         || plan.price_determination !== 'Fixed Rate'))
         throw new Error('SAAS_PAID_PRICE_MISMATCH');
-      const itemCode = source.action ? source.itemCode : plan.item;
-      const quantity = source.action ? source.quantity : 1;
-      const rate = source.action && source.unitMinor !== undefined
+      const itemCode = source.itemCode ?? plan?.item;
+      const quantity = source.quantity ?? 1;
+      const rate = source.unitMinor !== undefined
         ? minorDecimal(source.unitMinor, paid.currency) : String(plan?.cost);
-      if (!itemCode || !quantity || majorToMinor(rate, paid.currency) * quantity !== Number(paid.gross_minor))
+      if (!itemCode || !quantity || (source.taxQuote?.totalMinor ?? majorToMinor(rate, paid.currency) * quantity) !== Number(paid.gross_minor))
         throw new Error('SAAS_PAID_PRICE_MISMATCH');
 
       const date = new Date(paid.paid_at).toISOString().slice(0, 10);
       const reference = 'KONEKTAG-SAAS-' + source.purchaseId;
+      const taxFields = source.taxQuote ? {
+        disable_rounded_total: 1,
+        ignore_pricing_rule: 1,
+        taxes_and_charges: source.taxQuote.taxTemplate,
+        taxes: source.taxQuote.taxes,
+      } : {};
+      const itemTax = source.taxQuote?.itemTaxTemplate ? { item_tax_template: source.taxQuote.itemTaxTemplate } : {};
       const sale = await submitted(site, 'Sales Order', 'po_no', reference, {
         customer: source.customer, company: paid.invoice_company, currency: paid.currency,
-        po_no: reference, transaction_date: date, delivery_date: date,
-        items: [{ item_code: itemCode, qty: quantity, rate, delivery_date: date }],
+        po_no: reference, transaction_date: date, delivery_date: date, ...taxFields,
+        items: [{ item_code: itemCode, qty: quantity, rate, delivery_date: date, ...itemTax }],
       }, doc => doc.customer === source.customer && doc.company === paid.invoice_company
         && doc.currency === paid.currency && doc.items?.length === 1 && doc.items[0].item_code === itemCode && Number(doc.items[0].qty) === quantity
         && majorToMinor(String(doc.grand_total), paid.currency) === Number(paid.gross_minor));
 
-      const invoiceName = source.action
+      const invoiceName = source.action || source.taxQuote
         ? (await submitted(site, 'Sales Invoice', 'po_no', reference, {
           customer: source.customer, company: paid.invoice_company, currency: paid.currency,
-          po_no: reference, posting_date: date,
-          items: [{ item_code: itemCode, qty: quantity, rate, sales_order: sale.name, so_detail: sale.items[0].name }],
+          po_no: reference, posting_date: date, ...taxFields,
+          ...(!source.action ? { remarks: `Konektag SaaS — ${source.planName}` } : {}),
+          items: [{ item_code: itemCode, qty: quantity, rate, sales_order: sale.name, so_detail: sale.items[0].name, ...itemTax }],
         }, doc => doc.customer === source.customer && doc.company === paid.invoice_company && doc.currency === paid.currency
           && doc.items?.length === 1 && doc.items[0].sales_order === sale.name
           && doc.items[0].item_code === itemCode && Number(doc.items[0].qty) === quantity
