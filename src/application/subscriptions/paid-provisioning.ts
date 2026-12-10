@@ -63,24 +63,8 @@ export async function provisionPaidSubscription(
     linkId: settledEntry ? undefined : event.linkId,
   });
   if (access.state !== 'active') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
-  const subscription = access.subscription;
-
-  // Recover the existing local request if its creation succeeded before the API response was lost.
-  const requests = await site.list('Merchant Request', [
-    ['k360_it_context', 'like', '%' + subscription + '%'],
-  ], ['name', 'k360_it_context']);
-  const existing = requests.find(row => {
-    try {
-      const context = typeof row.k360_it_context === 'string' ? JSON.parse(row.k360_it_context) : row.k360_it_context;
-      return context?.customer === invoice.customer && context.subscription === subscription;
-    } catch { return false; }
+  const request = await site.call('konektag_360.lifecycle.saas.request_it', {
+    invoice_name: invoice.name, subscription_name: access.subscription,
   });
-  if (existing) return;
-  const customer = await site.get('Customer', invoice.customer);
-  if (customer?.name !== invoice.customer || !customer.industry || !customer.k360_client_site) throw new Error('SAAS_IT_CUSTOMER_INVALID');
-  await site.call('konektag_360.ticketing.it.create', {
-    customer: customer.name, subscription, domain: customer.k360_client_site, activity: customer.industry,
-    description: 'Souscription SaaS payée — ' + invoice.name,
-  });
+  if (typeof request !== 'string' || !request) throw new Error('SAAS_IT_REQUEST_INVALID');
 }
-
