@@ -14,6 +14,7 @@ ALTER TABLE konektag.link_pay_network_links
     (collection_source_type = 'saas_purchase' AND collection_source IS NOT NULL
       AND jsonb_typeof(collection_source) = 'object'
       AND collection_source ? 'accountId' AND collection_source ? 'planName'
-      AND collection_source ? 'customer' AND collection_source ? 'purchaseId')
+      AND collection_source ? 'purchaseId'
+      AND (collection_source ? 'customer' OR COALESCE(jsonb_typeof(collection_source->'companyDetails') = 'object', false)))
   );
 COMMIT;

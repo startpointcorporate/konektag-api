@@ -15360,10 +15360,10 @@ paths:
             application/json:
               schema: &a159
                 type: object
-                required: &a310
+                required: &a312
                   - error
                 properties:
-                  error: &a311
+                  error: &a313
                     type: string
         "409":
           description: K_SEND_STATE_CONFLICT, K_SEND_IDEMPOTENCY_CONFLICT ou K_SEND_INSUFFICIENT.
@@ -17476,21 +17476,26 @@ paths:
         - UNAUTHORIZED
         - PENDING_TRANSACTIONS_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
-  /api/account/subscription-plans:
-    get:
-      operationId: get__api_account_subscription_plans
-      summary: GET /api/account/subscription-plans
+  /api/account/subscription-checkout:
+    post:
+      operationId: post__api_account_subscription_checkout
+      summary: POST /api/account/subscription-checkout
       tags:
         - account
       description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
         responses and business rules. Session/API authentication and account restrictions run before the handler.
       parameters: []
       responses:
-        "200":
+        "201":
           description: Response from the migrated handler
           content:
             application/json:
               schema: &a188 {}
+        "400":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a188
         "401":
           description: Error or redirect from the migrated handler
           content:
@@ -17506,6 +17511,142 @@ paths:
           content:
             application/json:
               schema: *a188
+        default:
+          description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
+            service. See x-source and x-error-codes.
+      security:
+        - session: []
+        - userApiKey: []
+        - bearer: []
+        - keycloakOAuth: []
+      x-source: src/api/routes/account/subscription-checkout.ts
+      x-error-codes:
+        - UNAUTHORIZED
+        - SUBSCRIPTION_CHECKOUT_INVALID
+        - RESIDENCE_COUNTRY_INVALID
+        - COMPANY_COUNTRY_NETWORK_MISMATCH
+        - SUBSCRIPTION_NETWORK_BILLING_UNAVAILABLE
+        - SUBSCRIPTION_CHECKOUT_UNAVAILABLE
+      x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - type: object
+                  properties:
+                    planName:
+                      type: string
+                      minLength: 1
+                      maxLength: 140
+                    companyDetails:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 140
+                        industry:
+                          type: string
+                        email:
+                          type: string
+                          format: email
+                          maxLength: 140
+                        address:
+                          type: object
+                          properties:
+                            line1:
+                              type: string
+                              minLength: 1
+                              maxLength: 140
+                            city:
+                              type: string
+                              minLength: 1
+                              maxLength: 140
+                            country:
+                              type: string
+                              minLength: 1
+                              maxLength: 140
+                          required:
+                            - line1
+                            - city
+                            - country
+                        siteAlias:
+                          type: string
+                      required:
+                        - name
+                        - industry
+                        - email
+                        - address
+                  required:
+                    - planName
+                - type: object
+                  properties:
+                    action:
+                      type: string
+                      const: renew
+                    subscription:
+                      type: string
+                      minLength: 1
+                      maxLength: 140
+                  required:
+                    - action
+                    - subscription
+                - type: object
+                  properties:
+                    action:
+                      type: string
+                      const: option
+                    subscription:
+                      type: string
+                      minLength: 1
+                      maxLength: 140
+                    itemCode:
+                      type: string
+                      enum:
+                        - REST-USER
+                        - REST-SITE
+                        - REST-WEB
+                    quantity:
+                      type: integer
+                      minimum: 1
+                      maximum: 1000
+                  required:
+                    - action
+                    - subscription
+                    - itemCode
+                    - quantity
+  /api/account/subscription-plans:
+    get:
+      operationId: get__api_account_subscription_plans
+      summary: GET /api/account/subscription-plans
+      tags:
+        - account
+      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
+        responses and business rules. Session/API authentication and account restrictions run before the handler.
+      parameters: []
+      responses:
+        "200":
+          description: Response from the migrated handler
+          content:
+            application/json:
+              schema: &a189 {}
+        "401":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a189
+        "422":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a189
+        "503":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a189
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -17534,7 +17675,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a188
+              schema: &a190
                 anyOf:
                   - type: object
                     properties:
@@ -17574,22 +17715,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a188
+              schema: *a190
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a188
+              schema: *a190
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a188
+              schema: *a190
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a188
+              schema: *a190
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -17650,7 +17791,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a189
+              schema: &a191
                 anyOf:
                   - type: object
                     properties:
@@ -17664,7 +17805,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a189
+              schema: *a191
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -17691,7 +17832,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a190
+              schema: &a192
                 anyOf:
                   - type: object
                     properties:
@@ -17705,7 +17846,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a190
+              schema: *a192
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -17731,7 +17872,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a191
+              schema: &a193
                 anyOf:
                   - type: object
                     properties:
@@ -17766,17 +17907,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a191
+              schema: *a193
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a191
+              schema: *a193
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a191
+              schema: *a193
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -17875,7 +18016,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a192
+              schema: &a194
                 type: object
                 properties:
                   error:
@@ -17885,7 +18026,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a192
+              schema: *a194
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -17993,7 +18134,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a193
+              schema: &a195
                 anyOf:
                   - type: object
                     properties:
@@ -18010,12 +18151,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a193
+              schema: *a195
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a193
+              schema: *a195
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18043,7 +18184,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a194
+              schema: &a196
                 anyOf:
                   - type: object
                     properties:
@@ -18059,12 +18200,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a194
+              schema: *a196
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a194
+              schema: *a196
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18091,7 +18232,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a195
+              schema: &a197
                 anyOf:
                   - type: object
                     properties:
@@ -18125,22 +18266,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a195
+              schema: *a197
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a195
+              schema: *a197
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a195
+              schema: *a197
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a195
+              schema: *a197
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18184,7 +18325,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a196
+              schema: &a198
                 anyOf:
                   - type: object
                     properties:
@@ -18196,7 +18337,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a196
+              schema: *a198
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18258,7 +18399,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a197
+              schema: &a199
                 anyOf:
                   - type: object
                     properties:
@@ -18272,12 +18413,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a197
+              schema: *a199
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a197
+              schema: *a199
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18317,7 +18458,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a198
+              schema: &a200
                 anyOf:
                   - type: object
                     properties:
@@ -18349,17 +18490,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a198
+              schema: *a200
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a198
+              schema: *a200
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a198
+              schema: *a200
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18387,7 +18528,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a199
+              schema: &a201
                 anyOf:
                   - type: object
                     properties:
@@ -18455,27 +18596,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a199
+              schema: *a201
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a199
+              schema: *a201
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a199
+              schema: *a201
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a199
+              schema: *a201
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a199
+              schema: *a201
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18535,7 +18676,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a200
+              schema: &a202
                 anyOf:
                   - type: object
                     properties:
@@ -18550,7 +18691,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a200
+              schema: *a202
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18588,7 +18729,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a201
+              schema: &a203
                 anyOf:
                   - type: object
                     properties:
@@ -18600,7 +18741,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a201
+              schema: *a203
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18701,7 +18842,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a202
+              schema: &a204
                 type: object
                 properties:
                   error:
@@ -18711,7 +18852,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a202
+              schema: *a204
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18737,7 +18878,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a203
+              schema: &a205
                 anyOf:
                   - type: object
                     properties:
@@ -18775,22 +18916,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a203
+              schema: *a205
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a203
+              schema: *a205
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a203
+              schema: *a205
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a203
+              schema: *a205
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18853,7 +18994,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a204
+              schema: &a206
                 anyOf:
                   - type: object
                     properties:
@@ -18874,12 +19015,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a204
+              schema: *a206
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a204
+              schema: *a206
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18911,17 +19052,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a205 {}
+              schema: &a207 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a205
+              schema: *a207
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a205
+              schema: *a207
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -18948,32 +19089,32 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a206 {}
+              schema: &a208 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a206
+              schema: *a208
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a206
+              schema: *a208
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a206
+              schema: *a208
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a206
+              schema: *a208
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a206
+              schema: *a208
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19033,17 +19174,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a207 {}
+              schema: &a209 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a207
+              schema: *a209
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a207
+              schema: *a209
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19070,37 +19211,37 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a208 {}
+              schema: &a210 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a208
+              schema: *a210
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a208
+              schema: *a210
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a208
+              schema: *a210
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a208
+              schema: *a210
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a208
+              schema: *a210
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a208
+              schema: *a210
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19187,12 +19328,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a209 {}
+              schema: &a211 {}
         "405":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a209
+              schema: *a211
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19283,7 +19424,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a210
+              schema: &a212
                 anyOf:
                   - type: object
                     properties:
@@ -19300,12 +19441,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a210
+              schema: *a212
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a210
+              schema: *a212
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19333,7 +19474,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a211
+              schema: &a213
                 anyOf:
                   - type: object
                     properties:
@@ -19345,7 +19486,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a211
+              schema: *a213
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19370,7 +19511,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a212
+              schema: &a214
                 type: object
                 properties:
                   error: {}
@@ -19378,7 +19519,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a212
+              schema: *a214
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19425,7 +19566,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a213
+              schema: &a215
                 anyOf:
                   - type: object
                     properties:
@@ -19438,12 +19579,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a213
+              schema: *a215
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a213
+              schema: *a215
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19469,7 +19610,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a214
+              schema: &a216
                 anyOf:
                   - type: object
                     properties:
@@ -19495,22 +19636,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a214
+              schema: *a216
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a214
+              schema: *a216
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a214
+              schema: *a216
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a214
+              schema: *a216
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19576,7 +19717,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a215
+              schema: &a217
                 anyOf:
                   - type: object
                     properties:
@@ -19593,12 +19734,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a215
+              schema: *a217
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a215
+              schema: *a217
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19634,22 +19775,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a216 {}
+              schema: &a218 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a216
+              schema: *a218
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a216
+              schema: *a218
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a216
+              schema: *a218
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19681,22 +19822,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a217 {}
+              schema: &a219 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a217
+              schema: *a219
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a217
+              schema: *a219
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a217
+              schema: *a219
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19732,7 +19873,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a218
+              schema: &a220
                 anyOf:
                   - type: object
                     properties:
@@ -19751,17 +19892,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a218
+              schema: *a220
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a218
+              schema: *a220
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a218
+              schema: *a220
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19819,7 +19960,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a219
+              schema: &a221
                 type: object
                 properties:
                   error:
@@ -19829,7 +19970,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a219
+              schema: *a221
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19853,7 +19994,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a220
+              schema: &a222
                 anyOf:
                   - type: object
                     properties:
@@ -19897,17 +20038,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a220
+              schema: *a222
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a220
+              schema: *a222
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a220
+              schema: *a222
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19939,12 +20080,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a221 {}
+              schema: &a223 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a221
+              schema: *a223
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -19967,22 +20108,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a222 {}
+              schema: &a224 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a222
+              schema: *a224
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a222
+              schema: *a224
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a222
+              schema: *a224
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20013,7 +20154,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a223
+              schema: &a225
                 anyOf:
                   - type: object
                     properties:
@@ -20039,12 +20180,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a223
+              schema: *a225
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a223
+              schema: *a225
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20080,22 +20221,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a224 {}
+              schema: &a226 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a224
+              schema: *a226
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a224
+              schema: *a226
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a224
+              schema: *a226
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20123,22 +20264,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a225 {}
+              schema: &a227 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a225
+              schema: *a227
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a225
+              schema: *a227
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a225
+              schema: *a227
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20171,7 +20312,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a226
+              schema: &a228
                 anyOf:
                   - type: object
                     properties:
@@ -20217,12 +20358,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a226
+              schema: *a228
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a226
+              schema: *a228
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20268,7 +20409,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a227
+              schema: &a229
                 anyOf:
                   - type: object
                     properties:
@@ -20312,17 +20453,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a227
+              schema: *a229
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a227
+              schema: *a229
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a227
+              schema: *a229
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20451,7 +20592,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a228
+              schema: &a230
                 anyOf:
                   - type: object
                     properties:
@@ -20468,12 +20609,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a228
+              schema: *a230
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a228
+              schema: *a230
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20504,7 +20645,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a229
+              schema: &a231
                 anyOf:
                   - type: object
                     properties:
@@ -20528,17 +20669,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a229
+              schema: *a231
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a229
+              schema: *a231
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a229
+              schema: *a231
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20571,7 +20712,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a230
+              schema: &a232
                 anyOf:
                   - type: object
                     properties:
@@ -20602,17 +20743,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a230
+              schema: *a232
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a230
+              schema: *a232
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a230
+              schema: *a232
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20650,7 +20791,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a231
+              schema: &a233
                 anyOf:
                   - type: object
                     properties:
@@ -20682,22 +20823,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a231
+              schema: *a233
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a231
+              schema: *a233
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a231
+              schema: *a233
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a231
+              schema: *a233
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20739,22 +20880,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a232 {}
+              schema: &a234 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a232
+              schema: *a234
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a232
+              schema: *a234
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a232
+              schema: *a234
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20780,7 +20921,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a233
+              schema: &a235
                 anyOf:
                   - type: object
                     properties:
@@ -20794,12 +20935,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a233
+              schema: *a235
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a233
+              schema: *a235
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20825,7 +20966,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a234
+              schema: &a236
                 anyOf:
                   - type: object
                     properties:
@@ -20855,22 +20996,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a234
+              schema: *a236
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a234
+              schema: *a236
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a234
+              schema: *a236
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a234
+              schema: *a236
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20907,7 +21048,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a235
+              schema: &a237
                 anyOf:
                   - type: object
                     properties:
@@ -20936,22 +21077,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a235
+              schema: *a237
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a235
+              schema: *a237
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a235
+              schema: *a237
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a235
+              schema: *a237
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20980,7 +21121,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a236
+              schema: &a238
                 anyOf:
                   - type: object
                     properties:
@@ -20994,12 +21135,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a236
+              schema: *a238
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a236
+              schema: *a238
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21025,7 +21166,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a237
+              schema: &a239
                 anyOf:
                   - type: object
                     properties:
@@ -21061,22 +21202,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a237
+              schema: *a239
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a237
+              schema: *a239
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a237
+              schema: *a239
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a237
+              schema: *a239
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21114,7 +21255,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a238
+              schema: &a240
                 anyOf:
                   - type: object
                     properties:
@@ -21133,12 +21274,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a238
+              schema: *a240
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a238
+              schema: *a240
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21179,7 +21320,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a239
+              schema: &a241
                 anyOf:
                   - type: object
                     properties:
@@ -21201,7 +21342,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a239
+              schema: *a241
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21224,12 +21365,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a240 {}
+              schema: &a242 {}
         "410":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a240
+              schema: *a242
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21253,7 +21394,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a241
+              schema: &a243
                 anyOf:
                   - type: object
                     properties:
@@ -21276,12 +21417,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a241
+              schema: *a243
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a241
+              schema: *a243
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21344,7 +21485,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a242
+              schema: &a244
                 anyOf:
                   - type: object
                     properties:
@@ -21358,7 +21499,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a242
+              schema: *a244
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21422,7 +21563,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a243
+              schema: &a245
                 anyOf:
                   - type: object
                     properties:
@@ -21451,7 +21592,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a243
+              schema: *a245
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21509,7 +21650,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: &a244
+              schema: &a246
                 type: object
                 properties:
                   error:
@@ -21519,7 +21660,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a244
+              schema: *a246
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21552,7 +21693,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a245
+              schema: &a247
                 anyOf:
                   - type: object
                     properties:
@@ -21570,7 +21711,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a245
+              schema: *a247
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21597,32 +21738,32 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a246 {}
+              schema: &a248 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a246
+              schema: *a248
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a246
+              schema: *a248
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a246
+              schema: *a248
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a246
+              schema: *a248
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a246
+              schema: *a248
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21680,12 +21821,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a247 {}
+              schema: &a249 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a247
+              schema: *a249
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21712,7 +21853,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a248
+              schema: &a250
                 anyOf:
                   - type: object
                     properties:
@@ -21756,17 +21897,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a248
+              schema: *a250
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a248
+              schema: *a250
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a248
+              schema: *a250
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21803,7 +21944,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a249
+              schema: &a251
                 anyOf:
                   - type: object
                     properties:
@@ -21828,17 +21969,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a249
+              schema: *a251
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a249
+              schema: *a251
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a249
+              schema: *a251
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21873,7 +22014,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a250
+              schema: &a252
                 anyOf:
                   - type: object
                     properties:
@@ -21893,17 +22034,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a250
+              schema: *a252
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a250
+              schema: *a252
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a250
+              schema: *a252
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -21930,7 +22071,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a251
+              schema: &a253
                 type: object
                 properties:
                   error:
@@ -21940,12 +22081,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a251
+              schema: *a253
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a251
+              schema: *a253
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22008,22 +22149,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a252 {}
+              schema: &a254 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a252
+              schema: *a254
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a252
+              schema: *a254
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a252
+              schema: *a254
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22052,7 +22193,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a253
+              schema: &a255
                 anyOf:
                   - type: object
                     properties:
@@ -22071,12 +22212,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a253
+              schema: *a255
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a253
+              schema: *a255
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22102,7 +22243,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a254
+              schema: &a256
                 anyOf:
                   - type: object
                     properties:
@@ -22116,22 +22257,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a254
+              schema: *a256
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a254
+              schema: *a256
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a254
+              schema: *a256
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a254
+              schema: *a256
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22164,7 +22305,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: &a255
+              schema: &a257
                 anyOf:
                   - type: object
                     properties:
@@ -22178,12 +22319,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a255
+              schema: *a257
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a255
+              schema: *a257
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22216,17 +22357,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a256 {}
+              schema: &a258 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a256
+              schema: *a258
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a256
+              schema: *a258
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22253,27 +22394,27 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a257 {}
+              schema: &a259 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a257
+              schema: *a259
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a257
+              schema: *a259
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a257
+              schema: *a259
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a257
+              schema: *a259
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22319,27 +22460,27 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a258 {}
+              schema: &a260 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a258
+              schema: *a260
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a258
+              schema: *a260
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a258
+              schema: *a260
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a258
+              schema: *a260
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22445,7 +22586,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a259
+              schema: &a261
                 anyOf:
                   - type: object
                     properties:
@@ -22462,17 +22603,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a259
+              schema: *a261
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a259
+              schema: *a261
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a259
+              schema: *a261
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22500,7 +22641,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a260
+              schema: &a262
                 anyOf:
                   - type: object
                     properties:
@@ -22534,32 +22675,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a260
+              schema: *a262
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a260
+              schema: *a262
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a260
+              schema: *a262
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a260
+              schema: *a262
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a260
+              schema: *a262
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a260
+              schema: *a262
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22636,7 +22777,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a261
+              schema: &a263
                 anyOf:
                   - type: object
                     properties:
@@ -22662,22 +22803,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a261
+              schema: *a263
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a261
+              schema: *a263
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a261
+              schema: *a263
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a261
+              schema: *a263
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22711,7 +22852,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a262
+              schema: &a264
                 anyOf:
                   - type: object
                     properties:
@@ -22738,32 +22879,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a262
+              schema: *a264
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a262
+              schema: *a264
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a262
+              schema: *a264
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a262
+              schema: *a264
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a262
+              schema: *a264
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a262
+              schema: *a264
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22797,7 +22938,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a263
+              schema: &a265
                 anyOf:
                   - type: object
                     properties:
@@ -22823,12 +22964,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a263
+              schema: *a265
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a263
+              schema: *a265
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -22862,7 +23003,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a264
+              schema: &a266
                 anyOf:
                   - type: object
                     properties:
@@ -22913,27 +23054,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a264
+              schema: *a266
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a264
+              schema: *a266
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a264
+              schema: *a266
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a264
+              schema: *a266
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a264
+              schema: *a266
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23004,7 +23145,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a265
+              schema: &a267
                 anyOf:
                   - type: object
                     properties:
@@ -23031,32 +23172,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a265
+              schema: *a267
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a265
+              schema: *a267
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a265
+              schema: *a267
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a265
+              schema: *a267
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a265
+              schema: *a267
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a265
+              schema: *a267
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23090,22 +23231,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a266 {}
+              schema: &a268 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a266
+              schema: *a268
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a266
+              schema: *a268
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a266
+              schema: *a268
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23134,32 +23275,32 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a267 {}
+              schema: &a269 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a267
+              schema: *a269
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a267
+              schema: *a269
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a267
+              schema: *a269
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a267
+              schema: *a269
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a267
+              schema: *a269
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23195,7 +23336,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a268
+              schema: &a270
                 anyOf:
                   - type: object
                     properties:
@@ -23224,27 +23365,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a268
+              schema: *a270
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a268
+              schema: *a270
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a268
+              schema: *a270
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a268
+              schema: *a270
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a268
+              schema: *a270
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23312,7 +23453,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a269
+              schema: &a271
                 anyOf:
                   - type: object
                     properties:
@@ -23353,27 +23494,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a269
+              schema: *a271
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a269
+              schema: *a271
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a269
+              schema: *a271
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a269
+              schema: *a271
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a269
+              schema: *a271
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23417,17 +23558,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a270 {}
+              schema: &a272 {}
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a270
+              schema: *a272
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a270
+              schema: *a272
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23462,7 +23603,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a271
+              schema: &a273
                 type: object
                 properties:
                   messages:
@@ -23478,7 +23619,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a271
+              schema: *a273
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23508,7 +23649,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a272
+              schema: &a274
                 anyOf:
                   - type: object
                     properties:
@@ -23529,17 +23670,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a272
+              schema: *a274
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a272
+              schema: *a274
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a272
+              schema: *a274
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23568,7 +23709,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a273
+              schema: &a275
                 type: object
                 properties:
                   error:
@@ -23578,12 +23719,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a273
+              schema: *a275
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a273
+              schema: *a275
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23610,7 +23751,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a274
+              schema: &a276
                 type: object
                 properties:
                   error:
@@ -23620,12 +23761,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a274
+              schema: *a276
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a274
+              schema: *a276
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23744,7 +23885,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a275
+              schema: &a277
                 anyOf:
                   - type: object
                     properties:
@@ -23776,32 +23917,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a275
+              schema: *a277
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a275
+              schema: *a277
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a275
+              schema: *a277
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a275
+              schema: *a277
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a275
+              schema: *a277
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a275
+              schema: *a277
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23882,7 +24023,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a276
+              schema: &a278
                 anyOf:
                   - type: object
                     properties:
@@ -23907,27 +24048,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a276
+              schema: *a278
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a276
+              schema: *a278
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a276
+              schema: *a278
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a276
+              schema: *a278
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a276
+              schema: *a278
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -23984,12 +24125,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a277 {}
+              schema: &a279 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a277
+              schema: *a279
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24014,12 +24155,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a278 {}
+              schema: &a280 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a278
+              schema: *a280
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24050,7 +24191,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a279
+              schema: &a281
                 anyOf:
                   - type: object
                     properties:
@@ -24067,17 +24208,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a279
+              schema: *a281
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a279
+              schema: *a281
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a279
+              schema: *a281
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24104,7 +24245,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a280
+              schema: &a282
                 anyOf:
                   - type: object
                     properties:
@@ -24142,27 +24283,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a280
+              schema: *a282
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a280
+              schema: *a282
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a280
+              schema: *a282
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a280
+              schema: *a282
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a280
+              schema: *a282
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24234,7 +24375,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a281
+              schema: &a283
                 anyOf:
                   - type: object
                     properties:
@@ -24264,27 +24405,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a281
+              schema: *a283
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a281
+              schema: *a283
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a281
+              schema: *a283
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a281
+              schema: *a283
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a281
+              schema: *a283
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24406,7 +24547,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a282
+              schema: &a284
                 anyOf:
                   - type: array
                     items: {}
@@ -24419,12 +24560,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a282
+              schema: *a284
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a282
+              schema: *a284
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24450,7 +24591,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a283
+              schema: &a285
                 anyOf:
                   - type: object
                     properties:
@@ -24474,27 +24615,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a283
+              schema: *a285
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a283
+              schema: *a285
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a283
+              schema: *a285
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a283
+              schema: *a285
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a283
+              schema: *a285
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24560,7 +24701,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a284
+              schema: &a286
                 anyOf:
                   - type: object
                     properties:
@@ -24594,17 +24735,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a284
+              schema: *a286
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a284
+              schema: *a286
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a284
+              schema: *a286
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24632,7 +24773,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a285
+              schema: &a287
                 anyOf:
                   - type: object
                     properties:
@@ -24672,32 +24813,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a285
+              schema: *a287
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a285
+              schema: *a287
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a285
+              schema: *a287
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a285
+              schema: *a287
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a285
+              schema: *a287
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a285
+              schema: *a287
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24740,7 +24881,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a286
+              schema: &a288
                 anyOf:
                   - type: object
                     properties:
@@ -24755,12 +24896,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a286
+              schema: *a288
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a286
+              schema: *a288
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24802,17 +24943,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a287 {}
+              schema: &a289 {}
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a287
+              schema: *a289
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a287
+              schema: *a289
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24838,19 +24979,19 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a288
+              schema: &a290
                 type: array
                 items: {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a288
+              schema: *a290
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a288
+              schema: *a290
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24881,7 +25022,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a289
+              schema: &a291
                 anyOf:
                   - type: object
                     properties:
@@ -24903,17 +25044,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a289
+              schema: *a291
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a289
+              schema: *a291
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a289
+              schema: *a291
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -24940,7 +25081,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a290
+              schema: &a292
                 anyOf:
                   - type: object
                     properties:
@@ -24964,27 +25105,27 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a290
+              schema: *a292
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a290
+              schema: *a292
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a290
+              schema: *a292
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a290
+              schema: *a292
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a290
+              schema: *a292
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25132,7 +25273,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a291
+              schema: &a293
                 anyOf:
                   - type: object
                     properties:
@@ -25166,22 +25307,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a291
+              schema: *a293
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a291
+              schema: *a293
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a291
+              schema: *a293
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a291
+              schema: *a293
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25216,7 +25357,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a292
+              schema: &a294
                 anyOf:
                   - type: object
                     properties:
@@ -25243,32 +25384,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a292
+              schema: *a294
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a292
+              schema: *a294
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a292
+              schema: *a294
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a292
+              schema: *a294
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a292
+              schema: *a294
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a292
+              schema: *a294
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25330,7 +25471,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a293
+              schema: &a295
                 anyOf:
                   - type: object
                     properties:
@@ -25350,12 +25491,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a293
+              schema: *a295
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a293
+              schema: *a295
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25391,7 +25532,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a294
+              schema: &a296
                 anyOf:
                   - type: object
                     properties:
@@ -25432,12 +25573,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a294
+              schema: *a296
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a294
+              schema: *a296
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25467,17 +25608,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a295 {}
+              schema: &a297 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a295
+              schema: *a297
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a295
+              schema: *a297
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25504,22 +25645,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a296 {}
+              schema: &a298 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a296
+              schema: *a298
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a296
+              schema: *a298
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a296
+              schema: *a298
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25561,7 +25702,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a297
+              schema: &a299
                 anyOf:
                   - type: object
                     properties:
@@ -25578,12 +25719,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a297
+              schema: *a299
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a297
+              schema: *a299
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25610,7 +25751,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a298
+              schema: &a300
                 anyOf:
                   - type: object
                     properties:
@@ -25626,17 +25767,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a298
+              schema: *a300
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a298
+              schema: *a300
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a298
+              schema: *a300
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25728,7 +25869,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a299
+              schema: &a301
                 anyOf:
                   - type: object
                     properties:
@@ -25756,32 +25897,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a299
+              schema: *a301
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a299
+              schema: *a301
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a299
+              schema: *a301
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a299
+              schema: *a301
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a299
+              schema: *a301
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a299
+              schema: *a301
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25831,7 +25972,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a300
+              schema: &a302
                 anyOf:
                   - type: object
                     properties:
@@ -25858,17 +25999,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a300
+              schema: *a302
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a300
+              schema: *a302
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a300
+              schema: *a302
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25898,7 +26039,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a301
+              schema: &a303
                 anyOf:
                   - type: object
                     properties:
@@ -25915,12 +26056,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a301
+              schema: *a303
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a301
+              schema: *a303
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -25948,7 +26089,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a302
+              schema: &a304
                 anyOf:
                   - type: object
                     properties:
@@ -25967,12 +26108,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a302
+              schema: *a304
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a302
+              schema: *a304
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26047,7 +26188,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a303
+              schema: &a305
                 anyOf:
                   - type: object
                     properties:
@@ -26095,22 +26236,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a303
+              schema: *a305
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a303
+              schema: *a305
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a303
+              schema: *a305
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a303
+              schema: *a305
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26230,7 +26371,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a304
+              schema: &a306
                 anyOf:
                   - type: object
                     properties:
@@ -26254,17 +26395,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a304
+              schema: *a306
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a304
+              schema: *a306
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a304
+              schema: *a306
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26316,7 +26457,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a305
+              schema: &a307
                 anyOf:
                   - type: object
                     properties:
@@ -26344,17 +26485,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a305
+              schema: *a307
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a305
+              schema: *a307
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a305
+              schema: *a307
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26394,12 +26535,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a306 {}
+              schema: &a308 {}
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a306
+              schema: *a308
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26445,22 +26586,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a307 {}
+              schema: &a309 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a307
+              schema: *a309
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a307
+              schema: *a309
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a307
+              schema: *a309
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26581,12 +26722,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a308 {}
+              schema: &a310 {}
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a308
+              schema: *a310
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26614,7 +26755,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a309
+              schema: &a311
                 anyOf:
                   - type: object
                     properties:
@@ -26641,22 +26782,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a309
+              schema: *a311
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a309
+              schema: *a311
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a309
+              schema: *a311
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a309
+              schema: *a311
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26736,9 +26877,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: *a310
+                required: *a312
                 properties:
-                  error: *a311
+                  error: *a313
                   currency:
                     type: string
                   id:
@@ -26804,7 +26945,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a312
+              schema: &a314
                 anyOf:
                   - type: object
                     properties:
@@ -26818,22 +26959,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a312
+              schema: *a314
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a312
+              schema: *a314
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a312
+              schema: *a314
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a312
+              schema: *a314
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -26938,7 +27079,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a313
+              schema: &a315
                 type: object
                 properties:
                   code: {}
@@ -26946,17 +27087,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a313
+              schema: *a315
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a313
+              schema: *a315
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a313
+              schema: *a315
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27009,7 +27150,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a314
+              schema: &a316
                 anyOf:
                   - type: object
                     properties:
@@ -27032,17 +27173,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a314
+              schema: *a316
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a314
+              schema: *a316
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a314
+              schema: *a316
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27070,7 +27211,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a315
+              schema: &a317
                 anyOf:
                   - type: object
                     properties:
@@ -27096,7 +27237,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a315
+              schema: *a317
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27123,7 +27264,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a316
+              schema: &a318
                 anyOf:
                   - type: object
                     properties:
@@ -27142,12 +27283,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a316
+              schema: *a318
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a316
+              schema: *a318
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27202,7 +27343,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a317
+              schema: &a319
                 anyOf:
                   - type: object
                     properties:
@@ -27230,22 +27371,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a317
+              schema: *a319
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a317
+              schema: *a319
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a317
+              schema: *a319
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a317
+              schema: *a319
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27288,7 +27429,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a318
+              schema: &a320
                 anyOf:
                   - type: object
                     properties:
@@ -27307,22 +27448,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a318
+              schema: *a320
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a318
+              schema: *a320
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a318
+              schema: *a320
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a318
+              schema: *a320
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27388,7 +27529,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a319
+              schema: &a321
                 type: object
                 properties:
                   error:
@@ -27398,7 +27539,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a319
+              schema: *a321
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27426,17 +27567,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a320 {}
+              schema: &a322 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a320
+              schema: *a322
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a320
+              schema: *a322
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27463,17 +27604,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a321 {}
+              schema: &a323 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a321
+              schema: *a323
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a321
+              schema: *a323
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27501,17 +27642,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a322 {}
+              schema: &a324 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a322
+              schema: *a324
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a322
+              schema: *a324
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27679,17 +27820,17 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a323 {}
+              schema: &a325 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a323
+              schema: *a325
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a323
+              schema: *a325
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27714,22 +27855,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a324 {}
+              schema: &a326 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a324
+              schema: *a326
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a324
+              schema: *a326
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a324
+              schema: *a326
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -27804,7 +27945,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a325
+              schema: &a327
                 type: object
                 properties:
                   email: {}
@@ -27813,22 +27954,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a325
+              schema: *a327
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a325
+              schema: *a327
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a325
+              schema: *a327
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a325
+              schema: *a327
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28027,7 +28168,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a326
+              schema: &a328
                 anyOf:
                   - type: object
                     properties:
@@ -28046,7 +28187,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a326
+              schema: *a328
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28073,12 +28214,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a327 {}
+              schema: &a329 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a327
+              schema: *a329
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28105,7 +28246,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a328
+              schema: &a330
                 type: object
                 properties:
                   error:
@@ -28115,7 +28256,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a328
+              schema: *a330
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28142,22 +28283,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a329 {}
+              schema: &a331 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a329
+              schema: *a331
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a329
+              schema: *a331
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a329
+              schema: *a331
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28192,22 +28333,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a330 {}
+              schema: &a332 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a330
+              schema: *a332
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a330
+              schema: *a332
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a330
+              schema: *a332
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28236,7 +28377,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a331
+              schema: &a333
                 anyOf:
                   - type: object
                     properties:
@@ -28403,32 +28544,32 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a331
+              schema: *a333
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a331
+              schema: *a333
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a331
+              schema: *a333
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a331
+              schema: *a333
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a331
+              schema: *a333
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a331
+              schema: *a333
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28505,22 +28646,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a332 {}
+              schema: &a334 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a332
+              schema: *a334
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a332
+              schema: *a334
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a332
+              schema: *a334
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28549,7 +28690,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a333
+              schema: &a335
                 type: object
                 properties:
                   code: {}
@@ -28557,7 +28698,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a333
+              schema: *a335
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28583,7 +28724,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a334
+              schema: &a336
                 anyOf:
                   - type: object
                     properties:
@@ -28602,12 +28743,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a334
+              schema: *a336
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a334
+              schema: *a336
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28639,12 +28780,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a335 {}
+              schema: &a337 {}
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a335
+              schema: *a337
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28682,7 +28823,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a336
+              schema: &a338
                 type: object
                 properties:
                   reviews:
@@ -28698,7 +28839,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a336
+              schema: *a338
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28725,7 +28866,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a337
+              schema: &a339
                 anyOf:
                   - type: object
                     properties:
@@ -28761,17 +28902,17 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a337
+              schema: *a339
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a337
+              schema: *a339
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a337
+              schema: *a339
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28833,7 +28974,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a338
+              schema: &a340
                 anyOf:
                   - type: object
                     properties:
@@ -28857,12 +28998,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a338
+              schema: *a340
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a338
+              schema: *a340
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28903,7 +29044,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a339
+              schema: &a341
                 anyOf:
                   - type: object
                     properties:
@@ -28916,7 +29057,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a339
+              schema: *a341
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28942,7 +29083,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a340
+              schema: &a342
                 anyOf:
                   - type: object
                     properties:
@@ -28955,7 +29096,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a340
+              schema: *a342
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -28987,7 +29128,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a341
+              schema: &a343
                 type: object
                 properties:
                   error:
@@ -28997,7 +29138,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a341
+              schema: *a343
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29024,7 +29165,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a342
+              schema: &a344
                 anyOf:
                   - type: object
                     properties:
@@ -29056,22 +29197,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a342
+              schema: *a344
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a342
+              schema: *a344
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a342
+              schema: *a344
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a342
+              schema: *a344
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29121,22 +29262,22 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a343 {}
+              schema: &a345 {}
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a343
+              schema: *a345
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a343
+              schema: *a345
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a343
+              schema: *a345
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29168,7 +29309,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a344
+              schema: &a346
                 anyOf:
                   - type: object
                     properties:
@@ -29184,12 +29325,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a344
+              schema: *a346
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a344
+              schema: *a346
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29219,7 +29360,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a345
+              schema: &a347
                 anyOf:
                   - type: object
                     properties:
@@ -29243,12 +29384,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a345
+              schema: *a347
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a345
+              schema: *a347
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29315,7 +29456,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a346
+              schema: &a348
                 anyOf:
                   - type: object
                     properties:
@@ -29333,7 +29474,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a346
+              schema: *a348
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29368,7 +29509,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a347
+              schema: &a349
                 anyOf:
                   - type: object
                     properties:
@@ -29387,12 +29528,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a347
+              schema: *a349
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a347
+              schema: *a349
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29436,7 +29577,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a348
+              schema: &a350
                 type: object
                 properties:
                   error:
@@ -29446,7 +29587,7 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a348
+              schema: *a350
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29558,7 +29699,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a349
+              schema: &a351
                 anyOf:
                   - type: object
                     properties:
@@ -29572,12 +29713,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a349
+              schema: *a351
         "502":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a349
+              schema: *a351
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29715,7 +29856,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a350
+              schema: &a352
                 anyOf:
                   - type: object
                     properties:
@@ -29735,12 +29876,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a350
+              schema: *a352
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a350
+              schema: *a352
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29811,7 +29952,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a351
+              schema: &a353
                 anyOf:
                   - type: object
                     properties:
@@ -29830,22 +29971,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a351
+              schema: *a353
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a351
+              schema: *a353
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a351
+              schema: *a353
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a351
+              schema: *a353
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29883,37 +30024,37 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a352 {}
+              schema: &a354 {}
         "201":
           description: Response from the migrated handler
           content:
             application/json:
-              schema: *a352
+              schema: *a354
         "400":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a352
+              schema: *a354
         "413":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a352
+              schema: *a354
         "415":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a352
+              schema: *a354
         "429":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a352
+              schema: *a354
         "503":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a352
+              schema: *a354
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29956,12 +30097,12 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a353 {}
+              schema: &a355 {}
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a353
+              schema: *a355
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -29985,7 +30126,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a354
+              schema: &a356
                 anyOf:
                   - type: object
                     properties:
@@ -30002,12 +30143,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a354
+              schema: *a356
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a354
+              schema: *a356
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30082,7 +30223,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a355
+              schema: &a357
                 anyOf:
                   - type: object
                     properties:
@@ -30112,12 +30253,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a355
+              schema: *a357
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a355
+              schema: *a357
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30190,7 +30331,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a356
+              schema: &a358
                 anyOf:
                   - type: object
                     properties:
@@ -30227,22 +30368,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a356
+              schema: *a358
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a356
+              schema: *a358
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a356
+              schema: *a358
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a356
+              schema: *a358
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30290,7 +30431,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a357
+              schema: &a359
                 anyOf:
                   - type: object
                     properties:
@@ -30330,22 +30471,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a357
+              schema: *a359
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a357
+              schema: *a359
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a357
+              schema: *a359
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a357
+              schema: *a359
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30375,7 +30516,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a358
+              schema: &a360
                 anyOf:
                   - type: object
                     properties:
@@ -30404,12 +30545,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a358
+              schema: *a360
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a358
+              schema: *a360
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30487,7 +30628,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a359
+              schema: &a361
                 anyOf:
                   - type: object
                     properties:
@@ -30509,12 +30650,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a359
+              schema: *a361
         "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a359
+              schema: *a361
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30607,7 +30748,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a360
+              schema: &a362
                 anyOf:
                   - type: object
                     properties:
@@ -30634,22 +30775,22 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a360
+              schema: *a362
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a360
+              schema: *a362
         "403":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a360
+              schema: *a362
         "409":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a360
+              schema: *a362
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -30689,7 +30830,7 @@ paths:
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a361
+              schema: &a363
                 anyOf:
                   - type: object
                     properties:
@@ -30711,12 +30852,12 @@ paths:
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a361
+              schema: *a363
         "404":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a361
+              schema: *a363
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.

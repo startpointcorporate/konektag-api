@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { CompanyDetails } from '../subscriptions/customer.ts';
 import type { PoolClient } from 'pg';
 import pool from '../../infrastructure/database/pool.ts';
 import { valuePointsK } from '../services/points-k-valuation-service.ts';
@@ -25,7 +27,8 @@ export interface SaasPurchaseSource {
   accountId: string;
   purchaseId: string;
   planName: string;
-  customer: string;
+  customer?: string;
+  companyDetails?: CompanyDetails;
   paymentAccount: string;
   locale: 'fr' | 'en';
   action?: 'renew' | 'option';
@@ -81,7 +84,7 @@ export const networkLinkService = {
             || existing.collection_source?.posProfile !== params.source.posProfile
             || existing.collection_source?.fingerprint !== params.source.fingerprint
             || (existing.collection_source?.collectorSite ?? params.site) !== (params.source.collectorSite ?? params.site) : existing.collection_source_type !== sourceType
-            || (saasPurchase && Object.entries(saasPurchase).some(([field, value]) => existing.collection_source?.[field] !== value))))
+            || (saasPurchase && Object.entries(saasPurchase).some(([field, value]) => !isDeepStrictEqual(existing.collection_source?.[field], value)))))
           throw new Error('IDEMPOTENCY_KEY_REUSED');
         return mapNetworkLink(existing);
       }
