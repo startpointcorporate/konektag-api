@@ -37,8 +37,9 @@ export async function beginSaasPayment(site: FrappeSite, input: {
     const plan = await site.get('Subscription Plan', input.planName);
     const company = await site.get('Company', input.company);
     if (plan?.name !== input.planName || !plan.item || plan.price_determination !== 'Fixed Rate'
+      || plan.billing_interval !== 'Month' || Number(plan.billing_interval_count) !== 1
       || !(Number(plan.cost) > 0) || plan.currency !== company?.default_currency)
-      throw new Error('SAAS_PLAN_NOT_BILLABLE');
+      throw new LinkPaySiteError('SAAS_PLAN_NOT_BILLABLE', 422);
     const mode = await site.get('Mode of Payment', paymentMode);
     const accounts = (mode?.accounts ?? []).filter((row: { company: string }) => row.company === input.company);
     if (Number(mode?.enabled) !== 1 || accounts.length !== 1 || !accounts[0].default_account)
@@ -47,7 +48,9 @@ export async function beginSaasPayment(site: FrappeSite, input: {
     if (terms.currency !== plan.currency) throw new Error('SAAS_BILLING_CURRENCY_MISMATCH');
     const unitMinor = majorToMinor(String(plan.cost), plan.currency);
     const taxQuote = await quoteTotal(site, { company: input.company, currency: plan.currency,
-      itemCode: plan.item, quantity: 1, unitMinor, billing: input.companyDetails.address });
+      itemCode: plan.item, quantity: 1, unitMinor, billing: input.companyDetails.address,
+      contract: { planName: plan.name, customerName: input.companyDetails.name.trim(),
+        siteAlias: input.companyDetails.siteAlias?.trim() } });
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
@@ -112,7 +115,7 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
     let itemCode: string, quantity: number, unitMinor: number, description: string;
     if (input.action === 'renew') {
       if (plan.price_determination !== 'Fixed Rate' || plan.billing_interval !== 'Month'
-        || Number(plan.billing_interval_count) !== 1 || !plan.item)
+        || Number(plan.billing_interval_count) !== 1 || !plan.item || !(Number(plan.cost) > 0))
         throw new LinkPaySiteError('SUBSCRIPTION_RENEWAL_PLAN_UNSUPPORTED', 422);
       itemCode = plan.item;
       quantity = 1;
@@ -142,7 +145,8 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
     }
 
     const taxQuote = await quoteTotal(site, { company: input.company, currency: terms.currency,
-      customer: subscription.party, itemCode, quantity, unitMinor });
+      customer: subscription.party, itemCode, quantity, unitMinor,
+      contract: input.action === 'renew' ? { planName, subscription: subscription.name, periodEnd } : undefined });
     if (input.action === 'renew') {
       const { rows: [previous] } = await client.query(
         "SELECT ci.id, ci.public_id, ci.status, l.collection_source FROM konektag.link_pay_network_links l " +
@@ -278,18 +282,21 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
 
       const settled = await site.get('Sales Invoice', invoiceName);
       if (Number(settled.outstanding_amount) !== 0) throw new Error('SAAS_PAYMENT_INVOICE_NOT_SETTLED');
+      const frozen = source.taxQuote?.netUnitRate === undefined ? undefined : {
+        netRate: source.taxQuote.netUnitRate, total: minorDecimal(source.taxQuote.totalMinor, paid.currency),
+      };
       if (source.action === 'renew') {
         if (!source.subscription || !source.periodEnd) throw new Error('SAAS_RENEWAL_CONTEXT_INVALID');
         const right = await applyPaidSubscription(site, {
           invoiceName, planName: source.planName, operationId: paid.k_operation_id,
-          subscription: source.subscription, expectedEnd: source.periodEnd,
+          subscription: source.subscription, expectedEnd: source.periodEnd, frozen,
         });
         if (right.state !== 'active' && right.state !== 'scheduled') throw new Error('SAAS_RENEWAL_NOT_APPLIED');
       }
       if (!source.action) await provisionPaidSubscription(site, {
         transactionId: paid.id, operationId: paid.k_operation_id, invoice: invoiceName,
         invoiceCompany: paid.invoice_company, linkId: '', paidAt: date, currency: paid.currency,
-      }, 'Paid', { paymentEntry: entryRef });
+      }, 'Paid', { paymentEntry: entryRef, frozen });
 
       // Commit completion before sending email. A mail retry cannot recreate business documents,
       // even if the Subscription has since been renewed against a different invoice.

@@ -10,11 +10,15 @@ export interface PaidInvoice {
   currency: string;
 }
 
+type FrozenInvoice = { netRate: string; total: string };
+
 export async function applyPaidSubscription(site: FrappeSite, input: {
-  invoiceName: string; planName: string; operationId: string; subscription?: string; expectedEnd?: string;
+  invoiceName: string; planName: string; operationId: string; subscription?: string; expectedEnd?: string; frozen?: FrozenInvoice; linkId?: string;
 }): Promise<{ subscription: string; state: string }> {
   const result = await site.call('konektag_360.lifecycle.saas.apply', {
     invoice_name: input.invoiceName, plan_name: input.planName, operation: input.operationId,
+    ...(input.linkId ? { link_id: input.linkId } : {}),
+    ...(input.frozen ? { frozen_net_rate: input.frozen.netRate, frozen_total: input.frozen.total } : {}),
     ...(input.subscription ? { subscription_name: input.subscription, expected_end: input.expectedEnd } : {}),
   });
   if (typeof result?.subscription !== 'string' || typeof result.state !== 'string'
@@ -28,7 +32,7 @@ export async function provisionPaidSubscription(
   site: FrappeSite,
   event: PaidInvoice,
   beneficiaryState: string,
-  settledEntry?: { paymentEntry: string },
+  settledEntry?: { paymentEntry: string; frozen?: FrozenInvoice },
 ) {
   const invoice = await site.get('Sales Invoice', event.invoice);
   if (!/^KONEKTAG-SAAS-[a-f0-9]{64}$/.test(invoice?.po_no ?? '')) return;
@@ -55,7 +59,8 @@ export async function provisionPaidSubscription(
     if (payments.length !== 1) throw new Error('SAAS_PAYMENT_REQUEST_NOT_CONFIRMED');
   }
   const access = await applyPaidSubscription(site, {
-    invoiceName: invoice.name, planName, operationId: event.operationId,
+    invoiceName: invoice.name, planName, operationId: event.operationId, frozen: settledEntry?.frozen,
+    linkId: settledEntry ? undefined : event.linkId,
   });
   if (access.state !== 'active') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
   const subscription = access.subscription;

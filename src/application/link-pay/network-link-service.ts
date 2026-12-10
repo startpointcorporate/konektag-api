@@ -13,7 +13,7 @@ import { beneficiaryTerms, splitAmount, type BeneficiaryTerms, type VerifiedInvo
 import { RestaurantSourceSchema, verifyRestaurantSource, releaseRestaurantSource, type RestaurantSource } from './restaurant-source.ts';
 import { LinkPaySiteError } from './frappe-site-routing.ts';
 import { frappeSite } from '../marketplace-transactions/frappe-site.ts';
-import { quoteTotal } from '../subscriptions/tax-quote.ts';
+import { quoteTotal, type SubscriptionQuote } from '../subscriptions/tax-quote.ts';
 import { enqueueSiteWebhooks } from './site-webhook-service.ts';
 
 /**
@@ -225,10 +225,20 @@ export const networkLinkService = {
       if (!source.taxQuote?.netUnitRate || source.taxQuote.totalMinor !== input.amountMinor || !source.itemCode
         || !source.quantity || source.unitMinor === undefined)
         throw new LinkPaySiteError('SUBSCRIPTION_TAX_QUOTE_REQUIRED', 409);
+      let contract: SubscriptionQuote | undefined;
+      if (source.action === 'renew') {
+        if (!source.subscription || !source.periodEnd || !source.customer)
+          throw new LinkPaySiteError('SAAS_RENEWAL_CONTEXT_INVALID', 409);
+        contract = { planName: source.planName, subscription: source.subscription, periodEnd: source.periodEnd };
+      } else if (!source.action) {
+        if (!source.companyDetails) throw new LinkPaySiteError('SAAS_CUSTOMER_CONTEXT_INVALID', 409);
+        contract = { planName: source.planName, customerName: source.companyDetails.name.trim(),
+          siteAlias: source.companyDetails.siteAlias?.trim() };
+      }
       const current = await quoteTotal(frappeSite(link.issuer_site), {
         company: link.invoice_company, currency: input.currency, itemCode: source.itemCode,
         quantity: source.quantity, unitMinor: source.unitMinor, customer: source.customer,
-        billing: source.companyDetails?.address,
+        billing: source.companyDetails?.address, contract,
       }).catch(() => { throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_UNAVAILABLE', 503); });
       if (!isDeepStrictEqual(current, source.taxQuote))
         throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_CHANGED', 409);
