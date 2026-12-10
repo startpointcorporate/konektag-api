@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { CompanyDetails } from '../subscriptions/customer.ts';
 import type { PoolClient } from 'pg';
 import pool from '../../infrastructure/database/pool.ts';
 import { valuePointsK } from '../services/points-k-valuation-service.ts';
@@ -10,6 +12,8 @@ import { checkUserKycVerified } from '../services/user-kyc-gate-service.ts';
 import { beneficiaryTerms, splitAmount, type BeneficiaryTerms, type VerifiedInvoice } from './frappe-site-routing.ts';
 import { RestaurantSourceSchema, verifyRestaurantSource, releaseRestaurantSource, type RestaurantSource } from './restaurant-source.ts';
 import { LinkPaySiteError } from './frappe-site-routing.ts';
+import { frappeSite } from '../marketplace-transactions/frappe-site.ts';
+import { quoteTotal, type SubscriptionQuote } from '../subscriptions/tax-quote.ts';
 import { enqueueSiteWebhooks } from './site-webhook-service.ts';
 
 /**
@@ -20,6 +24,30 @@ import { enqueueSiteWebhooks } from './site-webhook-service.ts';
  */
 
 type Db = Pick<PoolClient, 'query'>;
+
+export interface SaasPurchaseSource {
+  accountId: string;
+  purchaseId: string;
+  planName: string;
+  customer?: string;
+  companyDetails?: CompanyDetails;
+  paymentAccount: string;
+  locale: 'fr' | 'en';
+  action?: 'renew' | 'option';
+  subscription?: string;
+  periodEnd?: string;
+  itemCode?: string;
+  quantity?: number;
+  unitMinor?: number;
+  taxQuote?: {
+    totalMinor: number;
+    netUnitRate?: string;
+    taxTemplate: string | null;
+    taxes: Record<string, unknown>[];
+    itemTaxTemplate: string | null;
+  };
+}
+
 
 export function mapNetworkLink(row: any) {
   const expired = !row.expiration || new Date(row.expiration).getTime() <= Date.now();
@@ -44,8 +72,11 @@ const LINK_SELECT = `SELECT ci.*, nl.* FROM konektag.checkout_intents ci
 export const networkLinkService = {
   /** One link per origin key; a replay of the key returns it, a different invoice or amount is refused. */
   async create(params: { site: string; originKey: string; invoice: VerifiedInvoice; terms: BeneficiaryTerms;
-    description: string; expiration: Date; source?: RestaurantSource }) {
-    const { invoice, terms } = params;
+    description: string; expiration: Date; source?: RestaurantSource; saasPurchase?: SaasPurchaseSource }) {
+    const { invoice, terms, saasPurchase } = params;
+    const sourceType = saasPurchase ? 'saas_purchase' : params.source ? 'restaurant_order' : 'invoice';
+    const sourceData = saasPurchase ?? params.source;
+    if (saasPurchase && params.source) throw new Error('AMBIGUOUS_LINK_PAY_SOURCE');
     if (invoice.currency !== terms.currency) throw new Error('INVOICE_CURRENCY_MISMATCH');
     const amountMinor = majorToMinor(invoice.amountMajor, terms.currency);
     const client = await pool.connect();
@@ -61,7 +92,8 @@ export const networkLinkService = {
           || (params.source ? existing.collection_source?.attempt !== params.source.attempt
             || existing.collection_source?.posProfile !== params.source.posProfile
             || existing.collection_source?.fingerprint !== params.source.fingerprint
-            || (existing.collection_source?.collectorSite ?? params.site) !== (params.source.collectorSite ?? params.site) : existing.collection_source_type !== 'invoice'))
+            || (existing.collection_source?.collectorSite ?? params.site) !== (params.source.collectorSite ?? params.site) : existing.collection_source_type !== sourceType
+            || (saasPurchase && Object.entries(saasPurchase).some(([field, value]) => !isDeepStrictEqual(existing.collection_source?.[field], value)))))
           throw new Error('IDEMPOTENCY_KEY_REUSED');
         return mapNetworkLink(existing);
       }
@@ -94,7 +126,7 @@ export const networkLinkService = {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb)`,
         [intent.id, params.originKey, params.site, terms.beneficiarySite, terms.networkSite, invoice.name, invoice.company,
          terms.name, terms.country, terms.currency, terms.feeMode, terms.feeRateBps, terms.approvedBy, terms.approvedAt, terms.termsHash,
-         params.source ? 'restaurant_order' : 'invoice', params.source ? JSON.stringify(params.source) : null]);
+         sourceType, sourceData ? JSON.stringify(sourceData) : null]);
       const { rows: [row] } = await client.query(`${LINK_SELECT} WHERE ci.id = $1`, [intent.id]);
       await client.query('COMMIT');
       return mapNetworkLink(row);
@@ -109,6 +141,7 @@ export const networkLinkService = {
   async getBySlug(slug: string, db: Db = pool) {
     const { rows: [row] } = await db.query(`${LINK_SELECT} WHERE ci.public_id = $1 AND ci.source_type = 'payment_link'`, [slug]);
     return row ? { ...mapNetworkLink(row), checkoutIntentId: row.checkout_intent_id as string, valuation: row.quote_valuation,
+      isSaasPurchase: row.collection_source_type === 'saas_purchase',
       source: row.collection_source_type === 'restaurant_order' ? RestaurantSourceSchema.parse(row.collection_source) : null } : null;
   },
 
@@ -182,9 +215,34 @@ export const networkLinkService = {
     const { rows: [link] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_links WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (!link) throw new Error('NETWORK_LINK_NOT_FOUND');
+    if (link.collection_source_type === 'saas_purchase' && link.collection_source?.accountId !== input.userId)
+      throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
     const { rows: [previous] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_transactions WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (previous) return { kOperationId: previous.k_operation_id as string, transactionId: previous.id as string };
+    if (link.collection_source_type === 'saas_purchase') {
+      const source = link.collection_source as SaasPurchaseSource;
+      if (!source.taxQuote?.netUnitRate || source.taxQuote.totalMinor !== input.amountMinor || !source.itemCode
+        || !source.quantity || source.unitMinor === undefined)
+        throw new LinkPaySiteError('SUBSCRIPTION_TAX_QUOTE_REQUIRED', 409);
+      let contract: SubscriptionQuote | undefined;
+      if (source.action === 'renew') {
+        if (!source.subscription || !source.periodEnd || !source.customer)
+          throw new LinkPaySiteError('SAAS_RENEWAL_CONTEXT_INVALID', 409);
+        contract = { planName: source.planName, subscription: source.subscription, periodEnd: source.periodEnd };
+      } else if (!source.action) {
+        if (!source.companyDetails) throw new LinkPaySiteError('SAAS_CUSTOMER_CONTEXT_INVALID', 409);
+        contract = { planName: source.planName, customerName: source.companyDetails.name.trim(),
+          siteAlias: source.companyDetails.siteAlias?.trim() };
+      }
+      const current = await quoteTotal(frappeSite(link.issuer_site), {
+        company: link.invoice_company, currency: input.currency, itemCode: source.itemCode,
+        quantity: source.quantity, unitMinor: source.unitMinor, customer: source.customer,
+        billing: source.companyDetails?.address, contract,
+      }).catch(() => { throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_UNAVAILABLE', 503); });
+      if (!isDeepStrictEqual(current, source.taxQuote))
+        throw new LinkPaySiteError('SAAS_ERP_TAX_QUOTE_CHANGED', 409);
+    }
     // Lock current API approval for this transaction; fee amounts remain frozen on the issued link.
     await beneficiaryTerms(link.network_site, link.beneficiary_site, client);
     const partyId = await resolvePointsOwner(client, input.userId);

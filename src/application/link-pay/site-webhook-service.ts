@@ -5,6 +5,9 @@ import {
   MAX_DELIVERY_ATTEMPTS, RESPONSE_BODY_LIMIT, RETRY_DELAYS_SECONDS, resolveWebhookTarget, sendWebhook,
 } from '../services/pay/api-payment-webhook-service.ts';
 import { siteWebhook } from './frappe-site-routing.ts';
+import { frappeSite } from '../marketplace-transactions/frappe-site.ts';
+import { completePaidSaasPurchase } from '../subscriptions/saas-payment.ts';
+import { provisionPaidSubscription } from '../subscriptions/paid-provisioning.ts';
 
 /** Signed, retryable merchant accounting integration. ERP delivery never defines payment status.
  * event_key and (transaction, site) make enqueueing and worker retries idempotent.
@@ -27,6 +30,7 @@ export function sitePayload(transaction: any, link: any, slug: string, roles: st
     ...(link.collection_source_type === 'restaurant_order' ? { sourceType: 'restaurant_order',
       sourceAttempt: link.collection_source.attempt, posProfile: link.collection_source.posProfile, sourceClaim: slug,
       sourceFingerprint: link.collection_source.fingerprint } : {}),
+    ...(link.collection_source_type === 'saas_purchase' ? { sourceType: 'saas_purchase' } : {}),
     issuerSite: link.issuer_site, beneficiarySite: link.beneficiary_site, networkSite: link.network_site,
     beneficiaryName: link.beneficiary_name, thirdParty: link.beneficiary_site !== link.network_site,
     currency: transaction.currency, quantityK: Number(transaction.quantity_k),
@@ -81,6 +85,14 @@ async function markFailed(delivery: Delivery, error: string, status?: number, bo
 }
 
 async function deliverClaimed(delivery: Delivery, env: NodeJS.ProcessEnv): Promise<string[]> {
+  if (delivery.payload.sourceType === 'saas_purchase') {
+    try {
+      await completePaidSaasPurchase(delivery.id, delivery.processing_lease_id, env);
+    } catch (error) {
+      await markFailed(delivery, error instanceof Error ? error.message : 'SaaS fulfillment failed');
+    }
+    return [];
+  }
   const site = siteWebhook(delivery.target_site, env);
   if (!site) { await markFailed(delivery, 'SITE_WEBHOOK_NOT_CONFIGURED'); return []; }
   let response: { status: number; body: string | null };
@@ -108,6 +120,14 @@ async function deliverClaimed(delivery: Delivery, env: NodeJS.ProcessEnv): Promi
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (delivery.roles.includes('beneficiary') && delivery.payload.sourceType !== 'restaurant_order'
+      && delivery.payload.issuerSite === delivery.target_site && delivery.payload.networkSite === delivery.target_site) {
+      const ack = JSON.parse(response.body || '{}');
+      const beneficiaryState = (ack.message ?? ack).beneficiary;
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`saas-paid:${delivery.target_site}:${delivery.payload.invoice}`]);
+      await provisionPaidSubscription(frappeSite(delivery.target_site, env), delivery.payload, beneficiaryState);
+    }
     await client.query(
       `UPDATE konektag.link_pay_site_webhooks
        SET status = 'delivered', response_status = $2, response_body = $3, delivered_at = now(), next_attempt_at = NULL,
@@ -118,7 +138,8 @@ async function deliverClaimed(delivery: Delivery, env: NodeJS.ProcessEnv): Promi
     return [];
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
+    await markFailed(delivery, error instanceof Error ? error.message : 'Webhook follow-up failed', response.status, response.body);
+    return [];
   } finally {
     client.release();
   }

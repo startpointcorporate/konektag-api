@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "paths": 344,
-    "operations": 436,
+    "paths": 346,
+    "operations": 438,
     "covered": 94,
-    "partial": 341,
+    "partial": 343,
     "blocked": 1,
     "uncovered": 0,
-    "businessUncovered": 342,
-    "executedTests": 3171,
-    "passedTests": 3171
+    "businessUncovered": 344,
+    "executedTests": 3178,
+    "passedTests": 3178
   },
   "operations": [
     {
@@ -1541,6 +1541,44 @@
         {
           "file": "tests/rest/operations.test.ts",
           "name": "account [REST AUTH GET /api/account/pending-transactions] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
+      "operation": "GET /api/account/subscription-plans",
+      "domain": "account",
+      "method": "GET",
+      "path": "/api/account/subscription-plans",
+      "source": "src/api/routes/account/subscription-plans.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST TRANSPORT GET /api/account/subscription-plans] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST AUTH GET /api/account/subscription-plans] refuses invalid personal API credentials before loading the handler",
           "level": "contract"
         }
       ],
@@ -12126,6 +12164,44 @@
         {
           "file": "tests/rest/operations.test.ts",
           "name": "account [REST AUTH POST /api/account/payment-claims] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
+      "operation": "POST /api/account/subscription-checkout",
+      "domain": "account",
+      "method": "POST",
+      "path": "/api/account/subscription-checkout",
+      "source": "src/api/routes/account/subscription-checkout.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST TRANSPORT POST /api/account/subscription-checkout] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST AUTH POST /api/account/subscription-checkout] refuses invalid personal API credentials before loading the handler",
           "level": "contract"
         }
       ],
