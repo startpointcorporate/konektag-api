@@ -28,6 +28,12 @@ export interface SaasPurchaseSource {
   customer: string;
   paymentAccount: string;
   locale: 'fr' | 'en';
+  action?: 'renew' | 'option';
+  subscription?: string;
+  periodEnd?: string;
+  itemCode?: string;
+  quantity?: number;
+  unitMinor?: number;
 }
 
 
