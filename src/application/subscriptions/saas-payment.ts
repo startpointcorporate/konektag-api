@@ -91,7 +91,10 @@ export async function beginExistingSaasPayment(site: FrappeSite, input: Existing
       "JOIN konektag.link_pay_network_transactions t ON t.checkout_intent_id=l.checkout_intent_id " +
       "JOIN konektag.k_operations k ON k.id=t.k_operation_id AND k.status='completed' " +
       "WHERE l.issuer_site=$1 AND l.collection_source_type='saas_purchase' " +
-      "AND t.payer_user_id=$2 AND l.collection_source->>'accountId'=$2::text AND l.collection_source->>'customer'=$3 LIMIT 1",
+      "AND t.payer_user_id=$2 AND l.collection_source->>'accountId'=$2::text " +
+      "AND (l.collection_source->>'customer'=$3 OR EXISTS (" +
+      "SELECT 1 FROM konektag.link_pay_site_webhooks d WHERE d.transaction_id=t.id AND d.target_site=l.issuer_site " +
+      "AND d.payload @> jsonb_build_object('saasFulfilled', true, 'saasCustomer', $3::text))) LIMIT 1",
       [site.key, input.accountId, subscription.party]);
     if (rows.length === 0) throw new LinkPaySiteError('SUBSCRIPTION_NOT_AVAILABLE', 404);
     const planName = subscription.plans?.[0]?.plan;
@@ -222,7 +225,7 @@ async function submitted(site: FrappeSite, type: string, referenceField: string,
 export async function completePaidSaasPurchase(deliveryId: string, lease: string, env: NodeJS.ProcessEnv) {
   const mail = await purchaseLock('saas-paid:' + deliveryId, async client => {
     const { rows: [paid] } = await client.query(`
-      SELECT d.target_site, d.payload, l.checkout_intent_id, t.id, t.k_operation_id, t.currency, t.gross_minor, t.paid_at,
+      SELECT d.target_site, d.payload, t.id, t.k_operation_id, t.currency, t.gross_minor, t.paid_at,
              l.invoice_company, l.collection_source
       FROM konektag.link_pay_site_webhooks d
       JOIN konektag.link_pay_network_transactions t ON t.id = d.transaction_id
@@ -235,10 +238,9 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
     if (!paid) throw new Error('SAAS_PAYMENT_NOT_CONFIRMED');
     const source = paid.collection_source as SaasPurchaseSource;
     const site = frappeSite(paid.target_site, env);
-    const customerName = source.customer ?? (!source.action && source.companyDetails
+    const customerName = source.customer ?? paid.payload.saasCustomer ?? (!source.action && source.companyDetails
       ? await createSubscriptionCustomer(site, source.purchaseId, source.companyDetails) : null);
-    if (!customerName) throw new Error('SAAS_CUSTOMER_CONTEXT_INVALID');
-    source.customer = customerName;
+    if (typeof customerName !== 'string' || !customerName) throw new Error('SAAS_CUSTOMER_CONTEXT_INVALID');
     if (!paid.payload.saasFulfilled) {
       const plan = source.action || source.taxQuote ? null : await site.get('Subscription Plan', source.planName);
       if (!source.action && !source.taxQuote && (plan?.name !== source.planName || plan.currency !== paid.currency
@@ -263,25 +265,25 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
       const itemTax = source.taxQuote?.netUnitRate !== undefined ? { item_tax_template: '' }
         : source.taxQuote?.itemTaxTemplate ? { item_tax_template: source.taxQuote.itemTaxTemplate } : {};
       const sale = await submitted(site, 'Sales Order', 'po_no', reference, {
-        customer: source.customer, company: paid.invoice_company, currency: paid.currency,
+        customer: customerName, company: paid.invoice_company, currency: paid.currency,
         po_no: reference, transaction_date: date, delivery_date: date, ...taxFields,
         items: [{ item_code: itemCode, qty: quantity, rate, delivery_date: date, ...itemTax }],
-      }, doc => doc.customer === source.customer && doc.company === paid.invoice_company
+      }, doc => doc.customer === customerName && doc.company === paid.invoice_company
         && doc.currency === paid.currency && doc.items?.length === 1 && doc.items[0].item_code === itemCode && Number(doc.items[0].qty) === quantity
         && majorToMinor(String(doc.grand_total), paid.currency) === Number(paid.gross_minor));
 
       const invoiceName = source.action || source.taxQuote
         ? (await submitted(site, 'Sales Invoice', 'po_no', reference, {
-          customer: source.customer, company: paid.invoice_company, currency: paid.currency,
+          customer: customerName, company: paid.invoice_company, currency: paid.currency,
           po_no: reference, posting_date: date, ...taxFields,
           ...(!source.action ? { remarks: `Konektag SaaS — ${source.planName}` } : {}),
           items: [{ item_code: itemCode, qty: quantity, rate, sales_order: sale.name, so_detail: sale.items[0].name, ...itemTax }],
-        }, doc => doc.customer === source.customer && doc.company === paid.invoice_company && doc.currency === paid.currency
+        }, doc => doc.customer === customerName && doc.company === paid.invoice_company && doc.currency === paid.currency
           && doc.items?.length === 1 && doc.items[0].sales_order === sale.name
           && doc.items[0].item_code === itemCode && Number(doc.items[0].qty) === quantity
           && majorToMinor(String(doc.grand_total), paid.currency) === Number(paid.gross_minor))).name
         : await prepareSubscriptionInvoice(site, {
-        purchaseId: source.purchaseId, customer: source.customer, company: paid.invoice_company,
+        purchaseId: source.purchaseId, customer: customerName, company: paid.invoice_company,
         planName: source.planName, salesOrder: { name: sale.name, item: sale.items[0].name },
       });
       const invoice = await site.get('Sales Invoice', invoiceName);
@@ -298,7 +300,7 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
         });
         return site.insert('Payment Entry', { ...draft, mode_of_payment: paymentMode, reference_no: entryRef, reference_date: date });
       })();
-      if (entry?.party !== source.customer || entry.paid_to !== source.paymentAccount
+      if (entry?.party !== customerName || entry.paid_to !== source.paymentAccount
         || !entry.references?.some((row: { reference_doctype: string; reference_name: string }) =>
           row.reference_doctype === 'Sales Invoice' && row.reference_name === invoiceName))
         throw new Error('SAAS_PAYMENT_ENTRY_MISMATCH');
@@ -307,7 +309,7 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
 
       const settled = await site.get('Sales Invoice', invoiceName);
       if (Number(settled.outstanding_amount) !== 0) throw new Error('SAAS_PAYMENT_INVOICE_NOT_SETTLED');
-      if (source.action === 'renew') await applyRenewal(site, source, invoiceName, date);
+      if (source.action === 'renew') await applyRenewal(site, { ...source, customer: customerName }, invoiceName, date);
       if (!source.action) await provisionPaidSubscription(site, {
         transactionId: paid.id, operationId: paid.k_operation_id, invoice: invoiceName,
         invoiceCompany: paid.invoice_company, linkId: '', paidAt: date, currency: paid.currency,
@@ -315,11 +317,9 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
 
       // Commit completion before sending email. A mail retry cannot recreate business documents,
       // even if the Subscription has since been renewed against a different invoice.
-      await client.query(`UPDATE konektag.link_pay_network_links
-        SET collection_source = collection_source || jsonb_build_object('customer', $2::text)
-        WHERE checkout_intent_id=$1`, [paid.checkout_intent_id, customerName]);
       await client.query(`UPDATE konektag.link_pay_site_webhooks
-        SET payload = payload || '{"saasFulfilled":true}'::jsonb WHERE id=$1`, [deliveryId]);
+        SET payload = payload || jsonb_build_object('saasFulfilled', true, 'saasCustomer', $2::text)
+        WHERE id=$1`, [deliveryId, customerName]);
     }
 
     const customer = await site.get('Customer', customerName);

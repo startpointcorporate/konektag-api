@@ -35,10 +35,12 @@ export const GET: RouteHandler = async ({ locals }) => {
 
     const [{ rows: purchases }, items, lists] = await Promise.all([
       pool.query(`
-        SELECT DISTINCT l.collection_source->>'customer' AS customer
+        SELECT DISTINCT COALESCE(l.collection_source->>'customer', d.payload->>'saasCustomer') AS customer
         FROM konektag.link_pay_network_links l
         JOIN konektag.link_pay_network_transactions t ON t.checkout_intent_id = l.checkout_intent_id
         JOIN konektag.k_operations k ON k.id = t.k_operation_id AND k.status = 'completed'
+        LEFT JOIN konektag.link_pay_site_webhooks d ON d.transaction_id = t.id
+          AND d.target_site = l.issuer_site AND d.payload @> '{"saasFulfilled":true}'::jsonb
         WHERE l.issuer_site = $1 AND l.collection_source_type = 'saas_purchase'
           AND t.payer_user_id = $2 AND l.collection_source->>'accountId' = $2::text
       `, [site.key, locals.user.id]),
