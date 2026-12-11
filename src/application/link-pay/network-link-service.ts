@@ -14,6 +14,7 @@ import { RestaurantSourceSchema, verifyRestaurantSource, releaseRestaurantSource
 import { LinkPaySiteError } from './frappe-site-routing.ts';
 import { frappeSite } from '../marketplace-transactions/frappe-site.ts';
 import { quoteTotal, type SubscriptionQuote } from '../subscriptions/tax-quote.ts';
+import { provisionedActivity } from '../subscriptions/provisioned-activity.ts';
 import { enqueueSiteWebhooks } from './site-webhook-service.ts';
 
 /**
@@ -232,6 +233,9 @@ export const networkLinkService = {
         contract = { planName: source.planName, subscription: source.subscription, periodEnd: source.periodEnd };
       } else if (!source.action) {
         if (!source.companyDetails) throw new LinkPaySiteError('SAAS_CUSTOMER_CONTEXT_INVALID', 409);
+        const activity = source.companyDetails.industry;
+        if (provisionedActivity(source.itemCode, activity) !== activity)
+          throw new LinkPaySiteError('SAAS_PROVISIONING_ACTIVITY_CHANGED', 409);
         contract = { planName: source.planName, customerName: source.companyDetails.name.trim(),
           siteAlias: source.companyDetails.siteAlias?.trim() };
       }
