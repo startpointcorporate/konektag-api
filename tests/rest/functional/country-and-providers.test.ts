@@ -6,18 +6,30 @@ vi.mock('../../../src/infrastructure/adapters/erpnext-adapter.ts',()=>({erpnext:
 vi.mock('../../../src/infrastructure/adapters/dify-adapter.ts',()=>({difyAdapter:external}));
 vi.mock('../../../src/infrastructure/adapters/redis-adapter.ts',()=>({redisAdapter:external}));
 beforeEach(()=>{reset();vi.stubEnv('INTERNAL_API_TOKEN','isolated-internal-token');});
-afterEach(()=>vi.restoreAllMocks());
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();});
+function stubResidenceSites(){
+ vi.stubEnv('MARKETPLACE_TRANSACTION_MERCHANTS',JSON.stringify({
+  'konektag-fr':{site:'EUROPE'},'konektag-cg':{site:'CONGO'},'konektag-lb':{site:'LIBAN'},
+ }));
+ for(const site of ['EUROPE','CONGO','LIBAN']){
+  vi.stubEnv(`MARKETPLACE_FRAPPE_${site}_URL`,'https://frappe.test');
+  vi.stubEnv(`MARKETPLACE_FRAPPE_${site}_API_KEY`,'fixture-key');
+  vi.stubEnv(`MARKETPLACE_FRAPPE_${site}_API_SECRET`,'fixture-secret');
+ }
+}
+function residenceRoute(country:string){
+ sql(/FROM konektag.payment_country_mappings/,[{payment_country:country}],values=>expect(values).toEqual([country]));
+}
+
 for(const method of ['GET','POST'])describe(`[REST BUSINESS ${method} /api/auth/country-confirmation]`,()=>{
  const source='auth/country-confirmation';
  it('requires a live session user before reading or modifying confirmed country',async()=>{const r=await call(source,method,{}, {signedIn:false});expect(r.status).toBe(401);expect(await r.json()).toEqual({error:'UNAUTHORIZED'});expect(db.query).not.toHaveBeenCalled();});
  if(method==='GET'){
-  it('lists currently approved countries when the account has no country',async()=>{
+  it('lists France, Congo and Lebanon for a profile without residence',async()=>{
+   stubResidenceSites();
    sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:null,country_confirmed_at:null}]);
-   sql(/SELECT DISTINCT country_code/,[{country_code:'CG'},{country_code:'FR'}],(_,query)=>{
-    expect(query).toContain("status='APPROVED'");
-    expect(query).toContain('valid_until>=CURRENT_DATE');
-   });
-   expect(await(await call(source,method)).json()).toEqual({country:null,countryConfirmedAt:null,due:true,supportedCountries:['CG','FR']});
+   for(const country of ['FR','CG','LB']) residenceRoute(country);
+   expect(await(await call(source,method)).json()).toEqual({country:null,countryConfirmedAt:null,due:true,supportedCountries:['FR','CG','LB']});
    expect(writes()).toEqual([]);consumed();
   });
   it.each([null,'2026-09-30T12:00:00.000Z','2026-10-01T12:00:00.000Z','2026-10-31T12:00:00.000Z'])('applies the thirty-day confirmation rule to %s',async confirmed=>{
@@ -30,9 +42,27 @@ for(const method of ['GET','POST'])describe(`[REST BUSINESS ${method} /api/auth/
    sql(/UPDATE konektag.users/,[{country:'FR',country_confirmed_at:'2026-11-03T00:00:00Z'}],v=>expect(v).toEqual(['FR',actor]));
    expect(await(await call(source,method,{country:' fr ',userId:'victim'})).json()).toEqual({country:'FR',countryConfirmedAt:'2026-11-03T00:00:00Z',currency:'EUR',due:false});consumed();
   });
-  it('does not overwrite a country saved in another session',async()=>{
+  it('accepts a routed country for first residence without requiring financial approval',async()=>{
+   stubResidenceSites();
    sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:null}]);
-   sql(/SELECT country_code,base_currency/,[{country_code:'FR',base_currency:'EUR'}]);
+   residenceRoute('CG');
+   sql(/UPDATE konektag.users/,[{country:'CG',country_confirmed_at:'2026-11-03T00:00:00Z'}]);
+   const response=await call(source,method,{country:'CG',onlyIfMissing:true});
+   expect(response.status).toBe(200);
+   expect(await response.json()).toMatchObject({country:'CG',currency:'XAF'});
+   consumed();
+  });
+  it('rejects a country with no active site route without writing the profile',async()=>{
+   stubResidenceSites();
+   sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:null}]);
+   sql(/FROM konektag.payment_country_mappings/,[]);
+   expect((await call(source,method,{country:'LB',onlyIfMissing:true})).status).toBe(409);
+   expect(writes()).toEqual([]);consumed();
+  });
+  it('does not overwrite a country saved in another session',async()=>{
+   stubResidenceSites();
+   sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:null}]);
+   residenceRoute('FR');
    sql(/UPDATE konektag.users/,[],(_,query)=>expect(query).toContain("NULLIF(btrim(country), '') IS NULL"));
    const result=await call(source,method,{country:'FR',onlyIfMissing:true});
    expect(result.status).toBe(409);
