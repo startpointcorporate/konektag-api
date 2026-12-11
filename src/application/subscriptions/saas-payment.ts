@@ -10,6 +10,7 @@ import { sendEmail } from '../services/resend-service.ts';
 import { createSubscriptionCustomer, type CompanyDetails } from './customer.ts';
 import { prepareSubscriptionInvoice } from './invoice-checkout.ts';
 import { quoteTotal } from './tax-quote.ts';
+import { provisionedActivity } from './provisioned-activity.ts';
 import { applyPaidSubscription, provisionPaidSubscription } from './paid-provisioning.ts';
 
 const paymentMode = 'Konektag Link Pay';
@@ -47,6 +48,10 @@ export async function beginSaasPayment(site: FrappeSite, input: {
     const terms = await beneficiaryTerms(site.key, site.key, client);
     if (terms.currency !== plan.currency) throw new Error('SAAS_BILLING_CURRENCY_MISMATCH');
     const unitMinor = majorToMinor(String(plan.cost), plan.currency);
+    const companyDetails = {
+      ...input.companyDetails,
+      industry: provisionedActivity(plan.item, input.companyDetails.industry),
+    };
     const taxQuote = await quoteTotal(site, { company: input.company, currency: plan.currency,
       itemCode: plan.item, quantity: 1, unitMinor, billing: input.companyDetails.address,
       contract: { planName: plan.name, customerName: input.companyDetails.name.trim(),
@@ -55,7 +60,7 @@ export async function beginSaasPayment(site: FrappeSite, input: {
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
       terms, description: plan.plan_name || plan.name, expiration: new Date(Date.now() + 7 * 86400_000),
-      saasPurchase: { accountId: input.accountId, purchaseId: key, companyDetails: input.companyDetails, planName: plan.name,
+      saasPurchase: { accountId: input.accountId, purchaseId: key, companyDetails, planName: plan.name,
         paymentAccount: accounts[0].default_account, locale: input.locale,
         itemCode: plan.item, quantity: 1, unitMinor, taxQuote },
     });
