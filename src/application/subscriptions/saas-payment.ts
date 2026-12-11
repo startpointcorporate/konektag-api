@@ -64,6 +64,7 @@ export async function beginSaasPayment(site: FrappeSite, input: {
         paymentAccount: accounts[0].default_account, locale: input.locale,
         itemCode: plan.item, quantity: 1, unitMinor, taxQuote },
     });
+    if (link.status !== 'Active') throw new LinkPaySiteError('SAAS_LINK_NOT_ACTIVE', 409);
     return { url: '/pay/l/' + link.url_slug };
   });
 }

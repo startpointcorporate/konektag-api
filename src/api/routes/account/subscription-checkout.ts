@@ -3,7 +3,10 @@ import type { RouteHandler } from '../../http';
 import { countryCodeFromInput, konektagFrappeSite, KonektagSiteError, konektagSiteErrorStatus, routeKonektagFlow } from '../../../application/shared/konektag-site.ts';
 import { LinkPaySiteError } from '../../../application/link-pay/frappe-site-routing.ts';
 import { beginSaasPayment, beginExistingSaasPayment } from '../../../application/subscriptions/saas-payment.ts';
+import { sendEmail } from '../../../application/services/resend-service.ts';
 import pool from '../../../infrastructure/database/pool.ts';
+
+const billingCountryNames = { FR: 'France', CG: 'Congo', LB: 'Lebanon' } as const;
 
 const common = {
   purchaseId: z.string().uuid(),
@@ -51,10 +54,33 @@ export const POST: RouteHandler = async ({ locals, request }) => {
       return json({ error: 'SUBSCRIPTION_NETWORK_BILLING_UNAVAILABLE' }, 503);
     const input = { accountId: account, company };
     const data = validated.data;
-    const link = 'action' in data
-      ? await beginExistingSaasPayment(site, { ...data, ...input, timeZone: route.timezone })
-      : await beginSaasPayment(site, { ...data, ...input });
-    return json(link, 201);
+    if ('action' in data) {
+      const link = await beginExistingSaasPayment(site, { ...data, ...input, timeZone: route.timezone });
+      return json(link, 201);
+    }
+    const sendLink = request.headers.get('x-konektag-email-payment-link') === '1';
+    const webOrigin = sendLink ? new URL(process.env.PUBLIC_SITE_URL || 'https://www.konektag.eu') : null;
+    if (webOrigin && (webOrigin.protocol !== 'https:' || webOrigin.username || webOrigin.password))
+      throw new Error('Invalid public Web origin');
+    const companyDetails = {
+      ...data.companyDetails,
+      address: { ...data.companyDetails.address, country: billingCountryNames[route.paymentCountry] },
+    };
+    const link = await beginSaasPayment(site, { ...data, ...input, companyDetails });
+    if (!webOrigin) return json(link, 201);
+
+    const en = data.locale === 'en';
+    const paymentUrl = new URL(en ? '/en' + link.url : link.url, webOrigin.origin).href;
+    const label = en ? 'Open my payment link' : 'Ouvrir mon lien de paiement';
+    const emailSent = await sendEmail({
+      to: data.companyDetails.email,
+      subject: en ? 'Your Konektag payment link' : 'Votre lien de paiement Konektag',
+      html: en
+        ? `<p>Your subscription payment link is ready.</p><p><a href="${paymentUrl}">${label}</a></p>`
+        : `<p>Votre lien de paiement est prêt.</p><p><a href="${paymentUrl}">${label}</a></p>`,
+      idempotencyKey: 'saas-payment-link-' + link.url.split('/').at(-1),
+    });
+    return json({ ...link, emailSent }, 201);
   } catch (error) {
     if (error instanceof KonektagSiteError) return json({ error: error.code }, konektagSiteErrorStatus(error));
     if (error instanceof LinkPaySiteError) return json({ error: error.code }, error.status);

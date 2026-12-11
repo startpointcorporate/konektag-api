@@ -17484,7 +17484,11 @@ paths:
         - account
       description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
         responses and business rules. Session/API authentication and account restrictions run before the handler.
-      parameters: []
+      parameters:
+        - name: x-konektag-email-payment-link
+          in: header
+          schema:
+            type: string
       responses:
         "201":
           description: Response from the migrated handler
