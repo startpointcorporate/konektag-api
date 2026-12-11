@@ -11,6 +11,15 @@ for(const method of ['GET','POST'])describe(`[REST BUSINESS ${method} /api/auth/
  const source='auth/country-confirmation';
  it('requires a live session user before reading or modifying confirmed country',async()=>{const r=await call(source,method,{}, {signedIn:false});expect(r.status).toBe(401);expect(await r.json()).toEqual({error:'UNAUTHORIZED'});expect(db.query).not.toHaveBeenCalled();});
  if(method==='GET'){
+  it('lists currently approved countries when the account has no country',async()=>{
+   sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:null,country_confirmed_at:null}]);
+   sql(/SELECT DISTINCT country_code/,[{country_code:'CG'},{country_code:'FR'}],(_,query)=>{
+    expect(query).toContain("status='APPROVED'");
+    expect(query).toContain('valid_until>=CURRENT_DATE');
+   });
+   expect(await(await call(source,method)).json()).toEqual({country:null,countryConfirmedAt:null,due:true,supportedCountries:['CG','FR']});
+   expect(writes()).toEqual([]);consumed();
+  });
   it.each([null,'2026-09-30T12:00:00.000Z','2026-10-01T12:00:00.000Z','2026-10-31T12:00:00.000Z'])('applies the thirty-day confirmation rule to %s',async confirmed=>{
    vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-10-31T12:00:00.000Z'));sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:'FR',country_confirmed_at:confirmed}],v=>expect(v).toEqual(['kc-owner']));
    expect(await(await call(source,method)).json()).toEqual({country:'FR',countryConfirmedAt:confirmed,due:confirmed===null||confirmed<='2026-10-01T12:00:00.000Z'});expect(writes()).toEqual([]);consumed();
@@ -20,6 +29,14 @@ for(const method of ['GET','POST'])describe(`[REST BUSINESS ${method} /api/auth/
    sql(/SELECT id,country,country_confirmed_at/,[{id:actor}]);sql(/SELECT country_code,base_currency/,[{country_code:'FR',base_currency:'EUR'}],(v,q)=>{expect(v).toEqual(['FR']);expect(q).toContain("status='APPROVED'");expect(q).toContain('valid_until>=CURRENT_DATE');});
    sql(/UPDATE konektag.users/,[{country:'FR',country_confirmed_at:'2026-11-03T00:00:00Z'}],v=>expect(v).toEqual(['FR',actor]));
    expect(await(await call(source,method,{country:' fr ',userId:'victim'})).json()).toEqual({country:'FR',countryConfirmedAt:'2026-11-03T00:00:00Z',currency:'EUR',due:false});consumed();
+  });
+  it('does not overwrite a country saved in another session',async()=>{
+   sql(/SELECT id,country,country_confirmed_at/,[{id:actor,country:null}]);
+   sql(/SELECT country_code,base_currency/,[{country_code:'FR',base_currency:'EUR'}]);
+   sql(/UPDATE konektag.users/,[],(_,query)=>expect(query).toContain("NULLIF(btrim(country), '') IS NULL"));
+   const result=await call(source,method,{country:'FR',onlyIfMissing:true});
+   expect(result.status).toBe(409);
+   expect(await result.json()).toEqual({error:'COUNTRY_ALREADY_SET'});consumed();
   });
   it.each(['invalid','ZZ'])('rejects invalid or unsupported country %s without changing the profile',async country=>{sql(/SELECT id,country,country_confirmed_at/,[{id:actor}]);if(country==='ZZ')sql(/SELECT country_code,base_currency/);const r=await call(source,method,{country});expect(r.status).toBe(country==='ZZ'?409:400);expect(await r.json()).toEqual({error:country==='ZZ'?'COUNTRY_NOT_SUPPORTED':'INVALID_COUNTRY'});expect(writes()).toEqual([]);consumed();});
  }
