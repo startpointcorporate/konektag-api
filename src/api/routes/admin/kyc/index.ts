@@ -183,7 +183,7 @@ export const POST: RouteHandler = async ({ locals, request }) => {
             order.id_document_path,
             [
               process.env.MINIO_QUARANTINE_BUCKET || 'konektag-kyc-quarantine',
-              process.env.MINIO_BUCKET || 'konektag',
+              ...(process.env.KYC_S3_ENDPOINT ? [] : [process.env.MINIO_BUCKET || 'konektag']),
             ],
           );
           definitiveKey = await minioAdapter.moveToDefinitive(
@@ -193,10 +193,10 @@ export const POST: RouteHandler = async ({ locals, request }) => {
             verifiedBucket,
           );
         }
-        const presignedUrl = await minioAdapter.getPresignedUrl(
-          verifiedBucket,
-          definitiveKey,
-        );
+        // Store a stable private reference, never a signed credential in the user row.
+        const documentRef = process.env.KYC_S3_ENDPOINT
+          ? `s3://${verifiedBucket}/${definitiveKey}`
+          : await minioAdapter.getPresignedUrl(verifiedBucket, definitiveKey);
 
         const updatedOrder = await client.query(
           `UPDATE konektag.kyc_orders SET status = 'verified', id_document_path = $1, verified_at = now(), updated_at = now()
@@ -222,7 +222,7 @@ export const POST: RouteHandler = async ({ locals, request }) => {
         await client.query(
           `UPDATE konektag.users SET state = $1, id_document_url = $2, kyc_last_evaluated_at = now(), kyc_expires_at = CURRENT_DATE + interval '1 year', updated_at = now()
            WHERE id = $3 AND state = 'KYC_PENDING_REVIEW'`,
-          [nextUserState, presignedUrl, order.user_id],
+          [nextUserState, documentRef, order.user_id],
         );
 
         await client.query(

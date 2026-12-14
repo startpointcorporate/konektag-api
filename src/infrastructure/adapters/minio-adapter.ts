@@ -41,10 +41,12 @@ export class MinioAdapter {
     accessKey: string,
     secretKey: string,
     private bucket: string,
+    remote?: { endpoint: string; region: string },
   ) {
     this.s3 = new S3Client({
-      endpoint: `http://${endpoint}:${port}`,
-      region: 'us-east-1',
+      endpoint: remote?.endpoint ?? `http://${endpoint}:${port}`,
+      region: remote?.region ?? 'us-east-1',
+      ...(remote && { requestChecksumCalculation: 'WHEN_REQUIRED' as const }),
       credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
       forcePathStyle: true,
     });
@@ -183,4 +185,20 @@ const minioPort = parseInt(process.env.MINIO_PORT ?? '9000');
 const minioAccessKey = process.env.MINIO_ACCESS_KEY ?? 'minioadmin';
 const minioSecretKey = process.env.MINIO_SECRET_KEY ?? '';
 const bucket = process.env.MINIO_BUCKET ?? 'konektag';
-export const minioAdapter = new MinioAdapter(minioEndpoint, minioPort, minioAccessKey, minioSecretKey, bucket);
+// KYC credentials are separate from public media storage. Never downgrade a
+// configured remote endpoint to the legacy HTTP transport.
+export function createKycStorage(env: NodeJS.ProcessEnv) {
+  if (!env.KYC_S3_ENDPOINT) {
+    return new MinioAdapter(minioEndpoint, minioPort, minioAccessKey, minioSecretKey, bucket);
+  }
+  const url = new URL(env.KYC_S3_ENDPOINT);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/')
+    throw new Error('KYC S3 requires an HTTPS origin');
+  const { KYC_S3_REGION: region, KYC_S3_ACCESS_KEY: access, KYC_S3_SECRET_KEY: secret,
+    MINIO_KYC_BUCKET: verified, MINIO_QUARANTINE_BUCKET: quarantine } = env;
+  if (!region || !access || !secret || !verified || !quarantine)
+    throw new Error('Incomplete KYC S3 configuration');
+  return new MinioAdapter(url.hostname, 443, access, secret, verified, { endpoint: url.origin, region });
+}
+
+export const minioAdapter = createKycStorage(process.env);
