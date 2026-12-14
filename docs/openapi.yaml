@@ -18513,6 +18513,7 @@ paths:
                             - userId
                             - username
                             - status
+                            - hasIdDocument
                             - createdAt
                           properties:
                             id:
@@ -18536,10 +18537,9 @@ paths:
                                 - pending_review
                                 - verified
                                 - rejected
-                            idDocumentPath:
-                              type:
-                                - string
-                                - "null"
+                            hasIdDocument:
+                              type: boolean
+                              description: Indique si une pièce privée est disponible, sans exposer sa clé de stockage.
                             rejectionReason:
                               type:
                                 - string
@@ -18587,6 +18587,7 @@ paths:
                       - userId
                       - username
                       - status
+                      - hasIdDocument
                       - createdAt
                     properties:
                       id:
@@ -18610,10 +18611,9 @@ paths:
                           - pending_review
                           - verified
                           - rejected
-                      idDocumentPath:
-                        type:
-                          - string
-                          - "null"
+                      hasIdDocument:
+                        type: boolean
+                        description: Indique si une pièce privée est disponible, sans exposer sa clé de stockage.
                       rejectionReason:
                         type:
                           - string

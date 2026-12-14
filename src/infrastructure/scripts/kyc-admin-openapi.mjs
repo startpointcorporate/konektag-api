@@ -5,7 +5,7 @@ const error = { type: 'object', required: ['error'], properties: { error: { type
 const status = { type: 'string', enum: ['pending_review', 'verified', 'rejected'] };
 const order = {
   type: 'object',
-  required: ['id', 'userId', 'username', 'status', 'createdAt'],
+  required: ['id', 'userId', 'username', 'status', 'hasIdDocument', 'createdAt'],
   properties: {
     id: { type: 'string', format: 'uuid' },
     userId: { type: 'string', format: 'uuid' },
@@ -13,7 +13,7 @@ const order = {
     userState: { type: 'string' },
     country: { type: ['string', 'null'], pattern: '^[A-Z]{2}$' },
     status,
-    idDocumentPath: { type: ['string', 'null'] },
+    hasIdDocument: { type: 'boolean', description: 'Indique si une pièce privée est disponible, sans exposer sa clé de stockage.' },
     rejectionReason: { type: ['string', 'null'] },
     attempt: { type: 'integer' },
     ocrData: {},

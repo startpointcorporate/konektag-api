@@ -34,37 +34,52 @@ describe('admin KYC route', () => {
   });
 
   it('lists every matching dossier oldest first with exact filtered and pending totals', async () => {
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: 'old', user_id: 'u-1', username: 'oldest', state: 'KYC_PENDING_REVIEW', country: 'CG', status: 'pending_review', created_at: '2026-01-01T00:00:00Z' }] })
-      .mockResolvedValueOnce({ rows: [{ total: '143' }] })
-      .mockResolvedValueOnce({ rows: [{ total: '143' }] });
+    mocks.query.mockResolvedValueOnce({ rows: [{
+      orders: [{ id: 'old', user_id: 'u-1', username: 'oldest', state: 'KYC_PENDING_REVIEW', country: 'CG', status: 'pending_review', has_id_document: true, created_at: '2026-01-01T00:00:00Z' }],
+      total: '143',
+      pending_review_total: '143',
+    }] });
 
     const response = await GET(routeContext('https://api.invalid/api/admin/kyc?status=pending_review&country=cg') as any);
     const body = await response.json();
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({ total: 143, pendingReviewTotal: 143, filters: { status: 'pending_review', country: 'CG' } });
-    expect(body.orders).toHaveLength(1);
+    expect(body.orders).toEqual([expect.objectContaining({ id: 'old', hasIdDocument: true })]);
+    expect(mocks.query).toHaveBeenCalledOnce();
     const listSql = mocks.query.mock.calls[0][0] as string;
-    expect(listSql).toContain('ORDER BY o.created_at ASC, o.id ASC');
+    expect(listSql).toContain('jsonb_agg(to_jsonb(f) ORDER BY f.created_at ASC, f.id ASC)');
+    expect(listSql).toContain("SELECT COUNT(*)::text FROM eligible WHERE status = 'pending_review'");
     expect(listSql).not.toContain('LIMIT 100');
     expect(listSql).toContain('UPPER(u.country) = $2');
   });
 
   it('supports the processed-status filter and rejects invalid filters before data reads', async () => {
-    mocks.query
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ total: '0' }] })
-      .mockResolvedValueOnce({ rows: [{ total: '7' }] });
+    mocks.query.mockResolvedValueOnce({ rows: [{ orders: [], total: '0', pending_review_total: '7' }] });
     const processed = await GET(routeContext('https://api.invalid/api/admin/kyc?status=processed') as any);
     expect(processed.status).toBe(200);
-    expect(mocks.query.mock.calls[0][0]).toContain("o.status IN ('verified', 'rejected')");
+    expect(mocks.query.mock.calls[0][0]).toContain("e.status IN ('verified', 'rejected')");
 
     vi.clearAllMocks();
     mocks.permission.mockResolvedValue({ authorized: true, user: { id: 'admin-1', role: 'admin' } });
     expect((await GET(routeContext('https://api.invalid/api/admin/kyc?status=unknown') as any)).status).toBe(400);
     expect((await GET(routeContext('https://api.invalid/api/admin/kyc?country=CONGO') as any)).status).toBe(400);
     expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('returns document presence=%s on detail without exposing its storage key', async (hasIdDocument) => {
+    mocks.query.mockResolvedValueOnce({ rows: [{
+      id: 'order-1', user_id: 'u-1', username: 'subject', state: 'KYC_PENDING_REVIEW',
+      country: 'CG', status: 'pending_review', has_id_document: hasIdDocument, encrypted_data: 'ciphertext',
+    }] });
+
+    const response = await GET(routeContext('https://api.invalid/api/admin/kyc?orderId=order-1') as any);
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.hasIdDocument).toBe(hasIdDocument);
+    expect(body).not.toHaveProperty('idDocumentPath');
+    expect(mocks.query.mock.calls[0][0]).not.toContain('o.id_document_path,');
   });
 
   it('rejects a second decision after locking and observing a terminal status', async () => {

@@ -18,11 +18,11 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function statusPredicate(status: StatusFilter, values: unknown[]) {
-  if (status === 'processed') return `o.status IN ('verified', 'rejected')`;
-  if (status === 'all') return `o.status IN ('pending_review', 'verified', 'rejected')`;
+function statusPredicate(status: StatusFilter, values: unknown[], alias = 'o') {
+  if (status === 'processed') return `${alias}.status IN ('verified', 'rejected')`;
+  if (status === 'all') return `${alias}.status IN ('pending_review', 'verified', 'rejected')`;
   values.push(status);
-  return `o.status = $${values.length}`;
+  return `${alias}.status = $${values.length}`;
 }
 
 export const GET: RouteHandler = async ({ locals, request }) => {
@@ -45,6 +45,7 @@ export const GET: RouteHandler = async ({ locals, request }) => {
     if (orderId) {
       const { rows: [r] } = await pool.query(
         `SELECT o.id, o.user_id, o.status, o.rejection_reason, o.attempt, o.ocr_data, o.created_at,
+                (o.id_document_path IS NOT NULL AND btrim(o.id_document_path) <> '') AS has_id_document,
                 u.username, u.state, u.country, u.encrypted_data
          FROM konektag.kyc_orders o
          JOIN konektag.users u ON u.id = o.user_id
@@ -63,60 +64,51 @@ export const GET: RouteHandler = async ({ locals, request }) => {
       return json({
         id: r.id, userId: r.user_id, username: r.username, userState: r.state, status: r.status,
         attempt: r.attempt, createdAt: r.created_at, rejectionReason: r.rejection_reason,
-        ocrData: r.ocr_data, profile,
+        ocrData: r.ocr_data, hasIdDocument: r.has_id_document, profile,
       });
     }
 
     const filterStatus = requestedStatus as StatusFilter;
     const values: unknown[] = [];
-    const predicates = [statusPredicate(filterStatus, values), 'u.deleted_at IS NULL'];
+    const filterPredicate = statusPredicate(filterStatus, values, 'e');
+    const eligiblePredicates = ['u.deleted_at IS NULL'];
     if (country) {
       values.push(country);
-      predicates.push(`UPPER(u.country) = $${values.length}`);
+      eligiblePredicates.push(`UPPER(u.country) = $${values.length}`);
     }
 
-    const countryValues: unknown[] = [];
-    const pendingPredicates = ["o.status = 'pending_review'", 'u.deleted_at IS NULL'];
-    if (country) {
-      countryValues.push(country);
-      pendingPredicates.push(`UPPER(u.country) = $${countryValues.length}`);
-    }
-
-    const [{ rows }, { rows: [matchingCount] }, { rows: [pendingCount] }] = await Promise.all([
-      pool.query(
-      `SELECT o.id, o.user_id, o.status, o.id_document_path, o.rejection_reason, o.attempt,
-              o.ocr_data, o.created_at, o.verified_at,
-              u.username, u.state, u.country
-       FROM konektag.kyc_orders o
-       JOIN konektag.users u ON u.id = o.user_id
-       WHERE ${predicates.join(' AND ')}
-       ORDER BY o.created_at ASC, o.id ASC`,
+    // One PostgreSQL statement means one MVCC snapshot for the rows and both
+    // totals, even when a reviewer commits a decision at the same time.
+    const { rows: [snapshot] } = await pool.query(
+      `WITH eligible AS (
+         SELECT o.id, o.user_id, o.status,
+                (o.id_document_path IS NOT NULL AND btrim(o.id_document_path) <> '') AS has_id_document,
+                o.rejection_reason, o.attempt, o.ocr_data, o.created_at, o.verified_at,
+                u.username, u.state, u.country
+         FROM konektag.kyc_orders o
+         JOIN konektag.users u ON u.id = o.user_id
+         WHERE ${eligiblePredicates.join(' AND ')}
+       ), filtered AS (
+         SELECT * FROM eligible e WHERE ${filterPredicate}
+       )
+       SELECT COALESCE(
+                jsonb_agg(to_jsonb(f) ORDER BY f.created_at ASC, f.id ASC),
+                '[]'::jsonb
+              ) AS orders,
+              COUNT(*)::text AS total,
+              (SELECT COUNT(*)::text FROM eligible WHERE status = 'pending_review') AS pending_review_total
+       FROM filtered f`,
       values,
-      ),
-      pool.query(
-        `SELECT COUNT(*)::text AS total
-         FROM konektag.kyc_orders o
-         JOIN konektag.users u ON u.id = o.user_id
-         WHERE ${predicates.join(' AND ')}`,
-        values,
-      ),
-      pool.query(
-        `SELECT COUNT(*)::text AS total
-         FROM konektag.kyc_orders o
-         JOIN konektag.users u ON u.id = o.user_id
-         WHERE ${pendingPredicates.join(' AND ')}`,
-        countryValues,
-      ),
-    ]);
+    );
 
-    const orders = rows.map((r: any) => ({
+    const orders = snapshot.orders.map((r: any) => ({
       id: r.id,
       userId: r.user_id,
       username: r.username,
       userState: r.state,
       country: r.country,
       status: r.status,
-      idDocumentPath: r.id_document_path,
+      hasIdDocument: r.has_id_document,
       rejectionReason: r.rejection_reason,
       attempt: r.attempt,
       ocrData: r.ocr_data,
@@ -126,8 +118,8 @@ export const GET: RouteHandler = async ({ locals, request }) => {
 
     return json({
       orders,
-      total: Number(matchingCount.total),
-      pendingReviewTotal: Number(pendingCount.total),
+      total: Number(snapshot.total),
+      pendingReviewTotal: Number(snapshot.pending_review_total),
       filters: { status: filterStatus, country },
     });
   } catch (error: any) {

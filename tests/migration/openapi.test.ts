@@ -45,6 +45,13 @@ it('publishes the exact KYC admin contract for the Web',()=>{
   expect(list.parameters.find((p:any)=>p.name==='country').schema.pattern).toBe('^[A-Z]{2}$');
   const envelope=list.responses['200'].content['application/json'].schema.oneOf[0];
   expect(envelope.required).toEqual(['orders','total','pendingReviewTotal','filters']);
+  const order=envelope.properties.orders.items;
+  expect(order.required).toContain('hasIdDocument');
+  expect(order.properties.hasIdDocument.type).toBe('boolean');
+  expect(order.properties).not.toHaveProperty('idDocumentPath');
+  const detail=list.responses['200'].content['application/json'].schema.oneOf[1];
+  expect(detail.required).toContain('hasIdDocument');
+  expect(detail.properties.hasIdDocument.type).toBe('boolean');
   expect(paths['/api/admin/kyc'].post.responses['409'].description).toContain('ALREADY_DECIDED');
   expect(paths['/api/admin/kyc/document'].get.responses['200'].content['application/pdf'].schema.format).toBe('binary');
 });
