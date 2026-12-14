@@ -27,7 +27,7 @@ export const GET: RouteHandler = async ({ locals, request }) => {
     const lifecycleBucket = order.status === 'verified'
       ? (process.env.MINIO_KYC_BUCKET || configuredBucket)
       : (process.env.MINIO_QUARANTINE_BUCKET || 'konektag-kyc-quarantine');
-    const buckets = Array.from(new Set([lifecycleBucket, configuredBucket]));
+    const buckets = process.env.KYC_S3_ENDPOINT ? [lifecycleBucket] : Array.from(new Set([lifecycleBucket, configuredBucket]));
 
     let document: Buffer | null = null;
     let lastError: unknown;
