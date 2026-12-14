@@ -6,6 +6,7 @@ export type BackofficeRole =
   | 'support'
   | 'operations'
   | 'compliance'
+  | 'kyc_reviewer'
   | 'finance_local'
   | 'finance_groupe'
   | 'approver'
@@ -43,6 +44,7 @@ const ROLE_PERMISSIONS: Record<BackofficeRole, BackofficePermission[]> = {
   support: ['kyc:read', 'users:read', 'recharges:read', 'merchants:read', 'cards:read', 'dashboard:read'],
   operations: ['kyc:read', 'users:read', 'recharges:read', 'recharges:write', 'merchants:read', 'cards:read', 'cards:write', 'campaigns:read', 'dashboard:read'],
   compliance: ['kyc:read', 'kyc:write', 'users:read', 'merchants:read', 'compliance:read', 'compliance:write', 'dashboard:read'],
+  kyc_reviewer: ['kyc:read', 'kyc:write'],
   finance_local: ['finance:read', 'settlements:read', 'settlements:write', 'sales:read', 'interco:read', 'klots:read', 'recharges:read', 'dashboard:read'],
   finance_groupe: ['finance:read', 'finance:write', 'settlements:read', 'clearing:read', 'clearing:write', 'sales:read', 'interco:read', 'klots:read', 'klots:write', 'recharges:read', 'dashboard:read'],
   approver: ['kyc:write', 'settlements:write', 'clearing:write', 'recharges:write', 'cards:write', 'compliance:write'],

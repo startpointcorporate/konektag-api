@@ -20,7 +20,7 @@ describe('KYC admin concurrent decision', () => {
     const orderId = randomUUID();
     await pool.query(
       `INSERT INTO konektag.users (id, keycloak_id, username, email_hash, encrypted_data, state, role, country)
-       VALUES ($1,$2,$3,$4,'\\x00','COMPLETED','admin','CG'),
+       VALUES ($1,$2,$3,$4,'\\x00','COMPLETED','kyc_reviewer','CG'),
               ($5,$6,$7,$8,'\\x00','KYC_PENDING_REVIEW','user','CG')`,
       [adminId, randomUUID(), `admin-${adminId.slice(0, 8)}`, adminId.replaceAll('-', ''), subjectId, randomUUID(), `subject-${subjectId.slice(0, 8)}`, subjectId.replaceAll('-', '')],
     );
@@ -96,4 +96,48 @@ describe('KYC admin concurrent decision', () => {
       pendingReviewTotal: snapshot.pendingReviewTotal,
     });
   });
+});
+
+it('requires each active grant for a KYC reviewer and denies disputes and account access', async () => {
+  const disputes = await import('../../src/api/routes/admin/disputes/[id].ts');
+  const access = await import('../../src/api/routes/admin/users/[id]/access.ts');
+  const document = await import('../../src/api/routes/admin/kyc/document.ts');
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO konektag.users (id, keycloak_id, username, email_hash, encrypted_data, state, role)
+     VALUES ($1,$2,$3,$4,'\\x00','COMPLETED','kyc_reviewer')`,
+    [id, randomUUID(), 'review-' + id.slice(0, 8), id.replaceAll('-', '')],
+  );
+  const target = randomUUID();
+  const ctx = () => ({
+    locals: { user: { id } }, params: { id: target },
+    request: new Request('https://api.invalid/api/admin/kyc', {
+      method: 'POST', body: JSON.stringify({ orderId: target, action: 'approve' }),
+    }),
+  } as any);
+  const grant = (permission: string) => pool.query(
+    `INSERT INTO konektag.backoffice_nominative_permissions (user_id, permission, scope)
+     VALUES ($1, $2, 'all_networks')`, [id, permission],
+  );
+  const revoke = (permission: string) => pool.query(
+    'UPDATE konektag.backoffice_nominative_permissions SET revoked_at=now() WHERE user_id=$1 AND permission=$2',
+    [id, permission],
+  );
+  expect((await GET(ctx())).status).toBe(403);
+  expect((await POST(ctx())).status).toBe(403);
+  await grant('kyc:read');
+  expect((await GET(ctx())).status).toBe(200);
+  expect((await POST(ctx())).status).toBe(403);
+  await grant('kyc:write');
+  // A non-existent order reaches the decision handler without changing any record.
+  expect((await POST(ctx())).status).toBe(404);
+  expect((await disputes.GET(ctx())).status).toBe(403);
+  expect((await disputes.PUT(ctx())).status).toBe(403);
+  expect((await access.POST(ctx())).status).toBe(403);
+  await revoke('kyc:read');
+  expect((await GET(ctx())).status).toBe(403);
+  expect((await document.GET(ctx())).status).toBe(403);
+  expect((await POST(ctx())).status).toBe(404);
+  await revoke('kyc:write');
+  expect((await POST(ctx())).status).toBe(403);
 });
