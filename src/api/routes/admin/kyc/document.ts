@@ -1,14 +1,13 @@
 import type { RouteHandler } from '../../../http';
 import pool from '../../../../infrastructure/database/pool.ts';
 import { minioAdapter } from '../../../../infrastructure/adapters/minio-adapter.ts';
+import { forbiddenResponse, requireNominativeBackofficePermission } from '../../../../application/services/backoffice-permission-service.ts';
 
-const ADMIN_CHECK = `SELECT role FROM konektag.users WHERE id = $1`;
+const requireKycRead = requireNominativeBackofficePermission('kyc:read');
 
 export const GET: RouteHandler = async ({ locals, request }) => {
-  const user = (locals as any).user;
-  if (!user) return new Response(null, { status: 401 });
-  const { rows: [u] } = await pool.query(ADMIN_CHECK, [user.id]);
-  if (!u || u.role !== 'admin') return new Response(JSON.stringify({ error: 'FORBIDDEN' }), { status: 403 });
+  const access = await requireKycRead(locals);
+  if (!access.authorized) return forbiddenResponse(access.reason);
 
   const url = new URL(request.url);
   const orderId = url.searchParams.get('orderId');

@@ -7,70 +7,114 @@ import { getCorrelationId } from '../../../../infrastructure/correlation-id.ts';
 
 import { makerCheckerService } from '../../../../application/services/maker-checker-service.ts';
 import { encryptionService } from '../../../../infrastructure/adapters/encryption-service.ts';
+import { forbiddenResponse, requireNominativeBackofficePermission } from '../../../../application/services/backoffice-permission-service.ts';
 
-const ADMIN_CHECK = `SELECT role FROM konektag.users WHERE id = $1`;
+const requireKycRead = requireNominativeBackofficePermission('kyc:read');
+const requireKycWrite = requireNominativeBackofficePermission('kyc:write');
+const STATUS_FILTERS = ['pending_review', 'verified', 'rejected', 'processed', 'all'] as const;
+type StatusFilter = typeof STATUS_FILTERS[number];
 
-async function adminGuard(locals: any) {
-  const user = (locals as any).user;
-  if (!user) return null;
-  const { rows: [u] } = await pool.query(ADMIN_CHECK, [user.id]);
-  if (!u || u.role !== 'admin') return null;
-  return user;
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function statusPredicate(status: StatusFilter, values: unknown[]) {
+  if (status === 'processed') return `o.status IN ('verified', 'rejected')`;
+  if (status === 'all') return `o.status IN ('pending_review', 'verified', 'rejected')`;
+  values.push(status);
+  return `o.status = $${values.length}`;
 }
 
 export const GET: RouteHandler = async ({ locals, request }) => {
-  const admin = await adminGuard(locals);
-  if (!admin) return new Response(JSON.stringify({ error: 'FORBIDDEN' }), { status: 403 });
+  const access = await requireKycRead(locals);
+  if (!access.authorized) return forbiddenResponse(access.reason);
 
   const url = new URL(request.url);
-  const status = url.searchParams.get('status') || 'pending_review';
+  const requestedStatus = url.searchParams.get('status') || 'pending_review';
   const orderId = url.searchParams.get('orderId');
+  const country = url.searchParams.get('country')?.trim().toUpperCase() || null;
+
+  if (!STATUS_FILTERS.includes(requestedStatus as StatusFilter)) {
+    return json({ error: 'INVALID_STATUS', allowed: STATUS_FILTERS }, 400);
+  }
+  if (country && !/^[A-Z]{2}$/.test(country)) {
+    return json({ error: 'INVALID_COUNTRY' }, 400);
+  }
 
   try {
     if (orderId) {
       const { rows: [r] } = await pool.query(
         `SELECT o.id, o.user_id, o.status, o.rejection_reason, o.attempt, o.ocr_data, o.created_at,
-                u.username, u.state, u.encrypted_data
+                u.username, u.state, u.country, u.encrypted_data
          FROM konektag.kyc_orders o
          JOIN konektag.users u ON u.id = o.user_id
          WHERE o.id = $1 AND u.deleted_at IS NULL`,
         [orderId],
       );
-      if (!r) return new Response(JSON.stringify({ error: 'NOT_FOUND' }), { status: 404 });
+      if (!r) return json({ error: 'NOT_FOUND' }, 404);
       let p: any = {};
       try { p = JSON.parse(encryptionService.decrypt(r.encrypted_data)); } catch {}
       const profile = {
         firstName: p.firstName || '',
         lastName: p.lastName || '',
         birthDate: p.birthDate || '',
-        country: p.country || '',
+        country: r.country || p.country || '',
       };
-      return new Response(JSON.stringify({
-        id: r.id, username: r.username, userState: r.state, status: r.status,
+      return json({
+        id: r.id, userId: r.user_id, username: r.username, userState: r.state, status: r.status,
         attempt: r.attempt, createdAt: r.created_at, rejectionReason: r.rejection_reason,
         ocrData: r.ocr_data, profile,
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
     }
-    const validStatuses = ['pending_review', 'verified', 'rejected'];
-    const filterStatus = validStatuses.includes(status) ? status : 'pending_review';
 
-    const { rows } = await pool.query(
+    const filterStatus = requestedStatus as StatusFilter;
+    const values: unknown[] = [];
+    const predicates = [statusPredicate(filterStatus, values), 'u.deleted_at IS NULL'];
+    if (country) {
+      values.push(country);
+      predicates.push(`UPPER(u.country) = $${values.length}`);
+    }
+
+    const countryValues: unknown[] = [];
+    const pendingPredicates = ["o.status = 'pending_review'", 'u.deleted_at IS NULL'];
+    if (country) {
+      countryValues.push(country);
+      pendingPredicates.push(`UPPER(u.country) = $${countryValues.length}`);
+    }
+
+    const [{ rows }, { rows: [matchingCount] }, { rows: [pendingCount] }] = await Promise.all([
+      pool.query(
       `SELECT o.id, o.user_id, o.status, o.id_document_path, o.rejection_reason, o.attempt,
               o.ocr_data, o.created_at, o.verified_at,
-              u.username, u.state
+              u.username, u.state, u.country
        FROM konektag.kyc_orders o
        JOIN konektag.users u ON u.id = o.user_id
-       WHERE o.status = $1 AND u.deleted_at IS NULL
-       ORDER BY o.created_at DESC
-       LIMIT 100`,
-      [filterStatus],
-    );
+       WHERE ${predicates.join(' AND ')}
+       ORDER BY o.created_at ASC, o.id ASC`,
+      values,
+      ),
+      pool.query(
+        `SELECT COUNT(*)::text AS total
+         FROM konektag.kyc_orders o
+         JOIN konektag.users u ON u.id = o.user_id
+         WHERE ${predicates.join(' AND ')}`,
+        values,
+      ),
+      pool.query(
+        `SELECT COUNT(*)::text AS total
+         FROM konektag.kyc_orders o
+         JOIN konektag.users u ON u.id = o.user_id
+         WHERE ${pendingPredicates.join(' AND ')}`,
+        countryValues,
+      ),
+    ]);
 
     const orders = rows.map((r: any) => ({
       id: r.id,
       userId: r.user_id,
       username: r.username,
       userState: r.state,
+      country: r.country,
       status: r.status,
       idDocumentPath: r.id_document_path,
       rejectionReason: r.rejection_reason,
@@ -80,9 +124,11 @@ export const GET: RouteHandler = async ({ locals, request }) => {
       verifiedAt: r.verified_at,
     }));
 
-    return new Response(JSON.stringify(orders), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
+    return json({
+      orders,
+      total: Number(matchingCount.total),
+      pendingReviewTotal: Number(pendingCount.total),
+      filters: { status: filterStatus, country },
     });
   } catch (error: any) {
     console.error('[admin/kyc GET]', error);
@@ -91,27 +137,19 @@ export const GET: RouteHandler = async ({ locals, request }) => {
 };
 
 export const POST: RouteHandler = async ({ locals, request }) => {
-  const admin = await adminGuard(locals);
-  if (!admin) return new Response(JSON.stringify({ error: 'FORBIDDEN' }), { status: 403 });
+  const access = await requireKycWrite(locals);
+  if (!access.authorized || !access.user) return forbiddenResponse(access.reason);
+  const admin = access.user;
 
   try {
     const body = await request.json();
     const { orderId, action, reason } = body;
 
     if (!orderId || !action || !['approve', 'reject'].includes(action)) {
-      return new Response(JSON.stringify({ error: 'MISSING_FIELDS', required: ['orderId', 'action (approve|reject)'] }), { status: 400 });
+      return json({ error: 'MISSING_FIELDS', required: ['orderId', 'action (approve|reject)'] }, 400);
     }
     if (action === 'reject' && (!reason || String(reason).trim().length < 3)) {
-      return new Response(JSON.stringify({ error: 'REJECTION_REASON_REQUIRED', message: 'Un motif de refus est obligatoire.' }), { status: 400 });
-    }
-
-    const { rows: [order] } = await pool.query(
-      `SELECT * FROM konektag.kyc_orders WHERE id = $1`,
-      [orderId],
-    );
-    if (!order) return new Response(JSON.stringify({ error: 'NOT_FOUND' }), { status: 404 });
-    if (order.status !== 'pending_review') {
-      return new Response(JSON.stringify({ error: 'INVALID_STATUS', message: 'Cet ordre KYC n\'est pas en attente de revue' }), { status: 422 });
+      return json({ error: 'REJECTION_REASON_REQUIRED', message: 'Un motif de refus est obligatoire.' }, 400);
     }
 
     const client = await pool.connect();
@@ -119,6 +157,21 @@ export const POST: RouteHandler = async ({ locals, request }) => {
 
     try {
       await client.query('BEGIN');
+
+      // The row lock serializes competing decisions. The second reviewer sees
+      // the committed terminal status and cannot repeat audit/notification work.
+      const { rows: [order] } = await client.query(
+        `SELECT * FROM konektag.kyc_orders WHERE id = $1 FOR UPDATE`,
+        [orderId],
+      );
+      if (!order) {
+        await client.query('ROLLBACK');
+        return json({ error: 'NOT_FOUND' }, 404);
+      }
+      if (order.status !== 'pending_review') {
+        await client.query('ROLLBACK');
+        return json({ error: 'ALREADY_DECIDED', status: order.status }, 409);
+      }
 
       if (action === 'approve') {
         // Resolve the real source location. Legacy KYC documents were stored in
@@ -153,10 +206,12 @@ export const POST: RouteHandler = async ({ locals, request }) => {
           definitiveKey,
         );
 
-        await client.query(
-          `UPDATE konektag.kyc_orders SET status = 'verified', id_document_path = $1, verified_at = now(), updated_at = now() WHERE id = $2`,
+        const updatedOrder = await client.query(
+          `UPDATE konektag.kyc_orders SET status = 'verified', id_document_path = $1, verified_at = now(), updated_at = now()
+           WHERE id = $2 AND status = 'pending_review' RETURNING id`,
           [definitiveKey, orderId],
         );
+        if (updatedOrder.rowCount !== 1) throw new Error('KYC_DECISION_CONFLICT');
         const { rows: [accountContext] } = await client.query(
           `SELECT u.state,
                   EXISTS (
@@ -206,10 +261,12 @@ export const POST: RouteHandler = async ({ locals, request }) => {
           timestamp: new Date().toISOString(),
         });
       } else {
-        await client.query(
-          `UPDATE konektag.kyc_orders SET status = 'rejected', rejection_reason = $1, updated_at = now() WHERE id = $2`,
+        const updatedOrder = await client.query(
+          `UPDATE konektag.kyc_orders SET status = 'rejected', rejection_reason = $1, updated_at = now()
+           WHERE id = $2 AND status = 'pending_review' RETURNING id`,
           [String(reason).trim(), orderId],
         );
+        if (updatedOrder.rowCount !== 1) throw new Error('KYC_DECISION_CONFLICT');
         await client.query(
           `UPDATE konektag.users SET state = 'KYC_REJECTED', updated_at = now()
            WHERE id = $1 AND state = 'KYC_PENDING_REVIEW'`,
@@ -248,10 +305,7 @@ export const POST: RouteHandler = async ({ locals, request }) => {
 
       await client.query('COMMIT');
 
-      return new Response(JSON.stringify({ success: true, action }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return json({ success: true, action });
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -260,6 +314,6 @@ export const POST: RouteHandler = async ({ locals, request }) => {
     }
   } catch (error: any) {
     console.error('[admin/kyc POST]', error);
-    return new Response(JSON.stringify({ error: error.message || 'SERVER_ERROR' }), { status: 500 });
+    return json({ error: error.message || 'SERVER_ERROR' }, 500);
   }
 };

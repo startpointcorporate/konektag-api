@@ -37,3 +37,14 @@ it('documents the published marketplace listing and facets contract',()=>{
   expect(list.responses['503'].content['application/json'].schema.properties.error.const).toBe('PROJECTION_UNAVAILABLE');
   expect(paths['/api/public/marketplace/facets'].get.responses['200'].content['application/json'].schema.properties.countries.items.properties.cities.items.required).toContain('id');
 });
+
+it('publishes the exact KYC admin contract for the Web',()=>{
+  const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
+  const list=paths['/api/admin/kyc'].get;
+  expect(list.parameters.find((p:any)=>p.name==='status').schema.enum).toEqual(['pending_review','verified','rejected','processed','all']);
+  expect(list.parameters.find((p:any)=>p.name==='country').schema.pattern).toBe('^[A-Z]{2}$');
+  const envelope=list.responses['200'].content['application/json'].schema.oneOf[0];
+  expect(envelope.required).toEqual(['orders','total','pendingReviewTotal','filters']);
+  expect(paths['/api/admin/kyc'].post.responses['409'].description).toContain('ALREADY_DECIDED');
+  expect(paths['/api/admin/kyc/document'].get.responses['200'].content['application/pdf'].schema.format).toBe('binary');
+});
