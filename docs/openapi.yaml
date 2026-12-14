@@ -8376,25 +8376,40 @@ paths:
       summary: GET /api/admin/kyc/document
       tags:
         - admin
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. Session/API authentication and account restrictions run before the handler.
+      description: Télécharge une pièce KYC après contrôle de la permission kyc:read et de l’habilitation nominative centrale.
       parameters:
         - name: orderId
           in: query
+          required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: Response from the migrated handler
           content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Error or redirect from the migrated handler
+          content:
             application/json:
               schema: &a79
                 anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: FORBIDDEN
                   - type: object
                     properties:
                       error:
@@ -8410,26 +8425,28 @@ paths:
                       error:
                         type: string
                         const: SERVER_ERROR
-        "400":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a79
-        "401":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a79
         "403":
-          description: Error or redirect from the migrated handler
+          description: Permission de rôle ou habilitation nominative absente.
           content:
             application/json:
-              schema: *a79
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
         "404":
-          description: Error or redirect from the migrated handler
+          description: Dossier inconnu.
           content:
             application/json:
-              schema: *a79
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
         "500":
           description: Error or redirect from the migrated handler
           content:
@@ -8438,6 +8455,9 @@ paths:
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
+          content:
+            application/json:
+              schema: *a79
       security:
         - session: []
         - userApiKey: []
@@ -8445,7 +8465,6 @@ paths:
         - keycloakOAuth: []
       x-source: src/api/routes/admin/kyc/document.ts
       x-error-codes:
-        - FORBIDDEN
         - MISSING_orderId
         - NOT_FOUND
         - SERVER_ERROR
@@ -18446,68 +18465,221 @@ paths:
       summary: GET /api/admin/kyc
       tags:
         - admin
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. Session/API authentication and account restrictions run before the handler.
+      description: Liste ou détail KYC protégé par une permission de rôle et une habilitation nominative centrale active. La
+        liste n’est pas plafonnée, est triée du plus ancien au plus récent et expose des totaux exacts.
       parameters:
         - name: status
           in: query
           schema:
             type: string
+            enum:
+              - pending_review
+              - verified
+              - rejected
+              - processed
+              - all
+            default: pending_review
+        - name: country
+          in: query
+          schema:
+            type: string
+            pattern: ^[A-Z]{2}$
         - name: orderId
           in: query
           schema:
             type: string
+            format: uuid
+          description: Présent pour demander un dossier unique plutôt que la liste.
       responses:
         "200":
           description: Response from the migrated handler
           content:
             application/json:
-              schema: &a200
-                anyOf:
+              schema:
+                oneOf:
                   - type: object
+                    required:
+                      - orders
+                      - total
+                      - pendingReviewTotal
+                      - filters
                     properties:
-                      error:
+                      orders:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - id
+                            - userId
+                            - username
+                            - status
+                            - hasIdDocument
+                            - createdAt
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            userId:
+                              type: string
+                              format: uuid
+                            username:
+                              type: string
+                            userState:
+                              type: string
+                            country:
+                              type:
+                                - string
+                                - "null"
+                              pattern: ^[A-Z]{2}$
+                            status:
+                              type: string
+                              enum:
+                                - pending_review
+                                - verified
+                                - rejected
+                            hasIdDocument:
+                              type: boolean
+                              description: Indique si une pièce privée est disponible, sans exposer sa clé de stockage.
+                            rejectionReason:
+                              type:
+                                - string
+                                - "null"
+                            attempt:
+                              type: integer
+                            ocrData: {}
+                            createdAt:
+                              type: string
+                              format: date-time
+                            verifiedAt:
+                              type:
+                                - string
+                                - "null"
+                              format: date-time
+                      total:
+                        type: integer
+                        minimum: 0
+                        description: Total exact correspondant aux filtres.
+                      pendingReviewTotal:
+                        type: integer
+                        minimum: 0
+                        description: Total exact pending_review, limité au pays demandé le cas échéant.
+                      filters:
+                        type: object
+                        required:
+                          - status
+                          - country
+                        properties:
+                          status:
+                            type: string
+                            enum:
+                              - pending_review
+                              - verified
+                              - rejected
+                              - processed
+                              - all
+                          country:
+                            type:
+                              - string
+                              - "null"
+                  - type: object
+                    required:
+                      - id
+                      - userId
+                      - username
+                      - status
+                      - hasIdDocument
+                      - createdAt
+                    properties:
+                      id:
                         type: string
-                        const: FORBIDDEN
-                  - type: object
-                    properties:
-                      error:
+                        format: uuid
+                      userId:
                         type: string
-                        const: NOT_FOUND
-                  - type: object
-                    properties:
-                      id: {}
-                      username: {}
-                      userState: {}
-                      status: {}
-                      attempt: {}
-                      createdAt: {}
-                      rejectionReason: {}
+                        format: uuid
+                      username:
+                        type: string
+                      userState:
+                        type: string
+                      country:
+                        type:
+                          - string
+                          - "null"
+                        pattern: ^[A-Z]{2}$
+                      status:
+                        type: string
+                        enum:
+                          - pending_review
+                          - verified
+                          - rejected
+                      hasIdDocument:
+                        type: boolean
+                        description: Indique si une pièce privée est disponible, sans exposer sa clé de stockage.
+                      rejectionReason:
+                        type:
+                          - string
+                          - "null"
+                      attempt:
+                        type: integer
                       ocrData: {}
-                      profile: {}
-                  - type: object
-                    properties:
-                      error:
+                      createdAt:
                         type: string
-                        const: SERVER_ERROR
+                        format: date-time
+                      verifiedAt:
+                        type:
+                          - string
+                          - "null"
+                        format: date-time
+                      profile:
+                        type: object
+        "400":
+          description: INVALID_STATUS ou INVALID_COUNTRY.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
         "403":
-          description: Error or redirect from the migrated handler
+          description: Permission de rôle ou habilitation nominative absente.
           content:
             application/json:
-              schema: *a200
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
         "404":
-          description: Error or redirect from the migrated handler
+          description: Dossier inconnu.
           content:
             application/json:
-              schema: *a200
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a200
+              schema: &a200
+                type: object
+                properties:
+                  error:
+                    type: string
+                    const: SERVER_ERROR
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
+          content:
+            application/json:
+              schema: *a200
       security:
         - session: []
         - userApiKey: []
@@ -18515,7 +18687,8 @@ paths:
         - keycloakOAuth: []
       x-source: src/api/routes/admin/kyc/index.ts
       x-error-codes:
-        - FORBIDDEN
+        - INVALID_STATUS
+        - INVALID_COUNTRY
         - NOT_FOUND
         - SERVER_ERROR
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
@@ -18524,52 +18697,78 @@ paths:
       summary: POST /api/admin/kyc
       tags:
         - admin
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. Session/API authentication and account restrictions run before the handler.
+      description: Décide une seule fois un dossier pending_review sous verrou PostgreSQL. Une permission kyc:write et une
+        habilitation nominative centrale active sont obligatoires.
       parameters: []
       responses:
         "200":
           description: Response from the migrated handler
           content:
             application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - action
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  action:
+                    type: string
+                    enum:
+                      - approve
+                      - reject
+        "400":
+          description: Requête invalide ou motif de refus absent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+        "403":
+          description: Permission de rôle ou habilitation nominative absente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+        "404":
+          description: Dossier inconnu.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+        "409":
+          description: "ALREADY_DECIDED : une décision concurrente a déjà été validée."
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+        "500":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
               schema: &a201
                 anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: FORBIDDEN
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: MISSING_FIELDS
-                      required:
-                        type: array
-                        items:
-                          type: string
-                          const: orderId
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: REJECTION_REASON_REQUIRED
-                      message:
-                        type: string
-                        const: Un motif de refus est obligatoire.
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: NOT_FOUND
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: INVALID_STATUS
-                      message:
-                        type: string
-                        const: Cet ordre KYC n'est pas en attente de revue
                   - type: object
                     properties:
                       userId: {}
@@ -18587,43 +18786,12 @@ paths:
                       reason:
                         type: string
                         const: Rejeté par l'administrateur
-                  - type: object
-                    properties:
-                      success:
-                        type: boolean
-                        const: true
-                      action: {}
-                  - type: object
-                    properties:
-                      error: {}
-        "400":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a201
-        "403":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a201
-        "404":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a201
-        "422":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a201
-        "500":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a201
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
+          content:
+            application/json:
+              schema: *a201
       security:
         - session: []
         - userApiKey: []
@@ -18631,17 +18799,33 @@ paths:
         - keycloakOAuth: []
       x-source: src/api/routes/admin/kyc/index.ts
       x-error-codes:
-        - FORBIDDEN
         - MISSING_FIELDS
         - REJECTION_REASON_REQUIRED
         - NOT_FOUND
-        - INVALID_STATUS
+        - ALREADY_DECIDED
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {}
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - orderId
+                - action
+              properties:
+                orderId:
+                  type: string
+                  format: uuid
+                action:
+                  type: string
+                  enum:
+                    - approve
+                    - reject
+                reason:
+                  type: string
+                  minLength: 3
   /api/admin/merchant-sales:
     get:
       operationId: get__api_admin_merchant_sales

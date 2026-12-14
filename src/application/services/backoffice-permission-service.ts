@@ -112,6 +112,43 @@ export function requireBackofficePermission(
   };
 }
 
+/**
+ * Sensitive back-office operations require both the role-derived permission and
+ * an active, named grant. Grants are deliberately global: one central record
+ * applies to every Konektag network and cannot be inferred from an admin role.
+ */
+export function requireNominativeBackofficePermission(
+  permission: Extract<BackofficePermission, 'kyc:read' | 'kyc:write'>,
+): (locals: any) => Promise<{ authorized: boolean; user: AuthUser | null; reason?: string }> {
+  const requireRolePermission = requireBackofficePermission(permission);
+
+  return async (locals: any) => {
+    const roleAccess = await requireRolePermission(locals);
+    if (!roleAccess.authorized || !roleAccess.user) return roleAccess;
+
+    const { rows: [grant] } = await pool.query(
+      `SELECT 1
+       FROM konektag.backoffice_nominative_permissions
+       WHERE user_id = $1
+         AND permission = $2
+         AND scope = 'all_networks'
+         AND revoked_at IS NULL
+       LIMIT 1`,
+      [roleAccess.user.id, permission],
+    );
+
+    if (!grant) {
+      return {
+        authorized: false,
+        user: roleAccess.user,
+        reason: `Missing nominative permission: ${permission}`,
+      };
+    }
+
+    return roleAccess;
+  };
+}
+
 export function forbiddenResponse(reason?: string): Response {
   return new Response(JSON.stringify({
     error: 'FORBIDDEN',
