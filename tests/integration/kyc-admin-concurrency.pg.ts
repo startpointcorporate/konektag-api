@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ publish: vi.fn() }));
 vi.mock('../../src/infrastructure/adapters/redis-adapter.ts', () => ({ redisAdapter: { publishKycStatus: mocks.publish } }));
 vi.mock('../../src/application/services/resend-service.ts', () => ({ emailService: {} }));
+vi.mock('../../src/infrastructure/adapters/encryption-service.ts', () => ({ encryptionService: { decrypt: () => '{}' } }));
 
 const url = new URL(process.env.DATABASE_URL!);
 if (url.pathname !== '/konektag_test' || !['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('Local throwaway database required');
