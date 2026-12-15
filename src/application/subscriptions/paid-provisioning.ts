@@ -62,7 +62,8 @@ export async function provisionPaidSubscription(
     invoiceName: invoice.name, planName, operationId: event.operationId, frozen: settledEntry?.frozen,
     linkId: settledEntry ? undefined : event.linkId,
   });
-  if (access.state !== 'active') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
+  // Paid during an active trial, Frappe schedules the period right after the trial.
+  if (access.state !== 'active' && access.state !== 'scheduled') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
   const request = await site.call('konektag_360.lifecycle.saas.request_it', {
     invoice_name: invoice.name, subscription_name: access.subscription,
   });

@@ -1,21 +1,23 @@
 import type { RouteHandler } from '../../../http';
-import { konektagFrappeSite, KonektagSiteError, konektagSiteErrorStatus } from '../../../../application/shared/konektag-site.ts';
-import { routeSaasBillingCountry, saasCatalog, SaasQuoteError } from '../../../../application/subscriptions/saas-quote.ts';
+import { isKonektagCountry, konektagFrappeSite, KonektagSiteError, konektagSiteErrorStatus, routeKonektagFlow } from '../../../../application/shared/konektag-site.ts';
+import { SaasTrialError, saasTrialCatalog } from '../../../../application/subscriptions/saas-trial.ts';
 
 const headers = { 'Cache-Control': 'no-store' };
+const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
 
-/** Anonymous, read-only SaaS catalogue of the network serving a billing country. */
+/** Anonymous, read-only: eligible plans of the network serving the country, price and trial rule. */
 export const GET: RouteHandler = async ({ url }) => {
-  const country = url.searchParams.get('country') ?? '';
-  if (!/^[A-Za-z]{2}$/.test(country)) return Response.json({ error: 'SAAS_CATALOG_INVALID' }, { status: 400, headers });
+  const country = (url.searchParams.get('country') ?? '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) return json({ error: 'SAAS_CATALOG_INVALID' }, 400);
   try {
-    const route = await routeSaasBillingCountry('saas-public-catalog', country);
-    const catalog = await saasCatalog(konektagFrappeSite(route), route.timezone);
-    return Response.json({ country: route.paymentCountry, ...catalog }, { headers });
+    const route = await routeKonektagFlow('saas-public-catalog', country);
+    if (!isKonektagCountry(country) || route.paymentCountry !== country)
+      return json({ error: 'SAAS_COUNTRY_UNSUPPORTED' }, 422);
+    return json({ country: route.paymentCountry, ...await saasTrialCatalog(konektagFrappeSite(route)) });
   } catch (error) {
-    if (error instanceof SaasQuoteError) return Response.json(error.body(), { status: error.status, headers });
-    if (error instanceof KonektagSiteError) return Response.json({ error: error.code }, { status: konektagSiteErrorStatus(error), headers });
+    if (error instanceof SaasTrialError) return json(error.body(), error.status);
+    if (error instanceof KonektagSiteError) return json({ error: error.code }, konektagSiteErrorStatus(error));
     console.error('[public/saas/catalog]', error instanceof Error ? error.name : 'UnknownError');
-    return Response.json({ error: 'SAAS_CATALOG_UNAVAILABLE' }, { status: 503, headers });
+    return json({ error: 'SAAS_CATALOG_UNAVAILABLE' }, 503);
   }
 };

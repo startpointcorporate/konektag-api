@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "paths": 348,
-    "operations": 440,
+    "paths": 349,
+    "operations": 441,
     "covered": 94,
-    "partial": 345,
+    "partial": 346,
     "blocked": 1,
     "uncovered": 0,
-    "businessUncovered": 346,
-    "executedTests": 3256,
-    "passedTests": 3256
+    "businessUncovered": 347,
+    "executedTests": 3253,
+    "passedTests": 3253
   },
   "operations": [
     {
@@ -1541,6 +1541,44 @@
         {
           "file": "tests/rest/operations.test.ts",
           "name": "account [REST AUTH GET /api/account/pending-transactions] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
+      "operation": "GET /api/account/saas-subscriptions",
+      "domain": "account",
+      "method": "GET",
+      "path": "/api/account/saas-subscriptions",
+      "source": "src/api/routes/account/saas-subscriptions.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST TRANSPORT GET /api/account/saas-subscriptions] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST AUTH GET /api/account/saas-subscriptions] refuses invalid personal API credentials before loading the handler",
           "level": "contract"
         }
       ],
@@ -10885,9 +10923,7 @@
         "credential refusal",
         "no database or handler execution"
       ],
-      "candidates": [
-        "tests/unit/saas-public-quote.test.ts"
-      ],
+      "candidates": [],
       "constraints": [
         "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
       ]
@@ -12264,9 +12300,45 @@
         "credential refusal",
         "no database or handler execution"
       ],
-      "candidates": [
-        "tests/unit/saas-public-quote.test.ts"
+      "candidates": [],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
+      "operation": "POST /api/account/subscription-trial",
+      "domain": "account",
+      "method": "POST",
+      "path": "/api/account/subscription-trial",
+      "source": "src/api/routes/account/subscription-trial.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
       ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST TRANSPORT POST /api/account/subscription-trial] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "account [REST AUTH POST /api/account/subscription-trial] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [],
       "constraints": [
         "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
       ]
@@ -21393,46 +21465,6 @@
       "candidates": [],
       "constraints": [
         "Frappe/ERPNext and ABM are simulated through the real HTTP transport. A deployed ABM Demo end-to-end recipe remains required; no RDA booking is valid until the app is installed there."
-      ]
-    },
-    {
-      "operation": "POST /api/public/saas/quote",
-      "domain": "public",
-      "method": "POST",
-      "path": "/api/public/saas/quote",
-      "source": "src/api/routes/public/saas/quote.ts",
-      "status": "partial",
-      "businessStatus": "uncovered",
-      "facets": [
-        "auth",
-        "transport"
-      ],
-      "levels": [
-        "contract"
-      ],
-      "tests": [
-        {
-          "file": "tests/rest/operations.test.ts",
-          "name": "public [REST TRANSPORT POST /api/public/saas/quote] preserves routing, parameters, query, cookies and raw body",
-          "level": "contract"
-        },
-        {
-          "file": "tests/rest/operations.test.ts",
-          "name": "public [REST AUTH POST /api/public/saas/quote] refuses invalid personal API credentials before loading the handler",
-          "level": "contract"
-        }
-      ],
-      "assertions": [
-        "routing and dynamic parameters",
-        "raw body, query and cookie preservation",
-        "credential refusal",
-        "no database or handler execution"
-      ],
-      "candidates": [
-        "tests/unit/saas-public-quote.test.ts"
-      ],
-      "constraints": [
-        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
       ]
     },
     {

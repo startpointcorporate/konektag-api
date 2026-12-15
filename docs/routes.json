@@ -1459,16 +1459,6 @@
     "score": 404
   },
   {
-    "path": "/api/public/saas/quote",
-    "file": "src/api/routes/public/saas/quote.ts",
-    "methods": [
-      "POST"
-    ],
-    "pattern": "^/api/public/saas/quote/?$",
-    "keys": [],
-    "score": 404
-  },
-  {
     "path": "/api/recharge/stripe/confirm",
     "file": "src/api/routes/recharge/stripe/confirm.ts",
     "methods": [
@@ -2006,6 +1996,16 @@
     "score": 303
   },
   {
+    "path": "/api/account/saas-subscriptions",
+    "file": "src/api/routes/account/saas-subscriptions.ts",
+    "methods": [
+      "GET"
+    ],
+    "pattern": "^/api/account/saas-subscriptions/?$",
+    "keys": [],
+    "score": 303
+  },
+  {
     "path": "/api/account/subscription-checkout",
     "file": "src/api/routes/account/subscription-checkout.ts",
     "methods": [
@@ -2022,6 +2022,16 @@
       "GET"
     ],
     "pattern": "^/api/account/subscription-plans/?$",
+    "keys": [],
+    "score": 303
+  },
+  {
+    "path": "/api/account/subscription-trial",
+    "file": "src/api/routes/account/subscription-trial.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/account/subscription-trial/?$",
     "keys": [],
     "score": 303
   },

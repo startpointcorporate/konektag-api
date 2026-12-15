@@ -12,6 +12,7 @@ import { prepareSubscriptionInvoice } from './invoice-checkout.ts';
 import { quoteTotal } from './tax-quote.ts';
 import { provisionedActivity } from './provisioned-activity.ts';
 import { applyPaidSubscription, provisionPaidSubscription } from './paid-provisioning.ts';
+import { billablePlan, ownedTrial } from './saas-trial.ts';
 
 const paymentMode = 'Konektag Link Pay';
 
@@ -29,34 +30,11 @@ async function purchaseLock<T>(key: string, operation: (client: PoolClient) => P
   } finally { client.release(); }
 }
 
-const initialPurchaseKey = (accountId: string, purchaseId: string) =>
-  createHash('sha256').update(JSON.stringify([accountId, purchaseId])).digest('hex');
-
-/**
- * Link already created for this initial purchase, if any. Read-only: lets a repeated
- * confirmation return the same link without re-quoting ERPNext.
- */
-export async function existingSaasPurchaseLink(siteKey: string, accountId: string, purchaseId: string) {
-  const { rows: [row] } = await pool.query(
-    "SELECT ci.public_id, ci.status, ci.expiration, l.collection_source FROM konektag.link_pay_network_links l " +
-    "JOIN konektag.checkout_intents ci ON ci.id=l.checkout_intent_id " +
-    "WHERE l.origin_key=$1 AND l.collection_source_type='saas_purchase' AND l.collection_source->>'accountId'=$2",
-    [originKey(siteKey, initialPurchaseKey(accountId, purchaseId)), accountId]);
-  if (!row) return null;
-  return {
-    url: '/pay/l/' + row.public_id,
-    active: row.status === 'ISSUED' && !!row.expiration && new Date(row.expiration).getTime() > Date.now(),
-    fingerprint: (row.collection_source as SaasPurchaseSource)?.confirmedQuote?.fingerprint ?? null,
-  };
-}
-
 export async function beginSaasPayment(site: FrappeSite, input: {
   accountId: string; purchaseId: string; planName: string; company: string;
   companyDetails: CompanyDetails; locale: 'fr' | 'en';
-  /** Quote confirmed by the buyer; the link is only created for this exact ERPNext total. */
-  confirmedQuote?: { version: string; fingerprint: string; grandTotalMinor: number; currency: string };
 }) {
-  const key = initialPurchaseKey(input.accountId, input.purchaseId);
+  const key = createHash('sha256').update(JSON.stringify([input.accountId, input.purchaseId])).digest('hex');
   return purchaseLock('saas-start:' + site.key + ':' + key, async client => {
     const plan = await site.get('Subscription Plan', input.planName);
     const company = await site.get('Company', input.company);
@@ -79,18 +57,68 @@ export async function beginSaasPayment(site: FrappeSite, input: {
       itemCode: plan.item, quantity: 1, unitMinor, billing: input.companyDetails.address,
       contract: { planName: plan.name, customerName: input.companyDetails.name.trim(),
         siteAlias: input.companyDetails.siteAlias?.trim() } });
-    const confirmed = input.confirmedQuote;
-    if (confirmed && (confirmed.currency !== plan.currency || confirmed.grandTotalMinor !== taxQuote.totalMinor))
-      throw new LinkPaySiteError('SAAS_QUOTE_UNAVAILABLE', 409);
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
       terms, description: plan.plan_name || plan.name, expiration: new Date(Date.now() + 7 * 86400_000),
       saasPurchase: { accountId: input.accountId, purchaseId: key, companyDetails, planName: plan.name,
         paymentAccount: accounts[0].default_account, locale: input.locale,
-        itemCode: plan.item, quantity: 1, unitMinor, taxQuote,
-        ...(confirmed ? { confirmedQuote: { version: confirmed.version, fingerprint: confirmed.fingerprint,
-          grandTotalMinor: confirmed.grandTotalMinor } } : {}) },
+        itemCode: plan.item, quantity: 1, unitMinor, taxQuote },
+    });
+    if (link.status !== 'Active') throw new LinkPaySiteError('SAAS_LINK_NOT_ACTIVE', 409);
+    return { url: '/pay/l/' + link.url_slug };
+  });
+}
+
+/**
+ * Paid subscription after a free trial (KON-147). Same Customer, same site: Frappe opens a
+ * Prepaid contract on payment and reuses the trial site request (no second site).
+ * One payable link at a time per trial, whatever the purchaseId.
+ */
+export async function beginTrialConversion(site: FrappeSite, input: {
+  accountId: string; purchaseId: string; company: string; subscription: string; locale: 'fr' | 'en';
+}) {
+  return purchaseLock('saas-existing:' + site.key + ':' + input.subscription, async client => {
+    const { customer, plan: planName } = await ownedTrial(site, input.accountId, input.subscription);
+    const plan = await site.get('Subscription Plan', planName);
+    const company = await site.get('Company', input.company);
+    if (plan?.name !== planName || !billablePlan(plan, company?.default_currency))
+      throw new LinkPaySiteError('SAAS_PLAN_NOT_BILLABLE', 422);
+    const mode = await site.get('Mode of Payment', paymentMode);
+    const accounts = (mode?.accounts ?? []).filter((row: { company: string }) => row.company === input.company);
+    if (Number(mode?.enabled) !== 1 || accounts.length !== 1 || !accounts[0].default_account)
+      throw new LinkPaySiteError('SAAS_LINK_PAY_ACCOUNT_UNAVAILABLE', 503);
+    const terms = await beneficiaryTerms(site.key, site.key, client);
+    if (terms.currency !== plan.currency) throw new LinkPaySiteError('SAAS_BILLING_CURRENCY_MISMATCH', 409);
+    const unitMinor = majorToMinor(String(plan.cost), plan.currency);
+    const taxQuote = await quoteTotal(site, { company: input.company, currency: plan.currency,
+      customer, itemCode: plan.item, quantity: 1, unitMinor });
+    const { rows: [previous] } = await client.query(
+      "SELECT ci.id, ci.public_id, ci.status, l.collection_source FROM konektag.link_pay_network_links l " +
+      "JOIN konektag.checkout_intents ci ON ci.id=l.checkout_intent_id " +
+      "WHERE l.issuer_site=$1 AND l.collection_source_type='saas_purchase' " +
+      "AND l.collection_source->>'convertsTrial'=$2 AND l.collection_source->>'accountId'=$3 " +
+      "AND (ci.status='CONSUMED' OR (ci.status='ISSUED' AND ci.expiration > now())) " +
+      "ORDER BY (ci.status='CONSUMED') DESC LIMIT 1 FOR UPDATE OF ci",
+      [site.key, input.subscription, input.accountId]);
+    if (previous?.status === 'CONSUMED') throw new LinkPaySiteError('SUBSCRIPTION_PAYMENT_PROCESSING', 409);
+    if (previous) {
+      if (previous.collection_source.unitMinor === unitMinor
+        && isDeepStrictEqual(previous.collection_source.taxQuote, taxQuote)) {
+        return { url: '/pay/l/' + previous.public_id };
+      }
+      await client.query("UPDATE konektag.checkout_intents SET status='EXPIRED' WHERE id=$1", [previous.id]);
+    }
+    const key = createHash('sha256')
+      .update(JSON.stringify(['subscribe', input.accountId, input.purchaseId])).digest('hex');
+    const link = await networkLinkService.create({
+      site: site.key, originKey: originKey(site.key, key),
+      invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency,
+        amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
+      terms, description: plan.plan_name || plan.name, expiration: new Date(Date.now() + 7 * 86400_000),
+      saasPurchase: { accountId: input.accountId, purchaseId: key, customer, planName: plan.name,
+        paymentAccount: accounts[0].default_account, locale: input.locale,
+        itemCode: plan.item, quantity: 1, unitMinor, taxQuote, convertsTrial: input.subscription },
     });
     if (link.status !== 'Active') throw new LinkPaySiteError('SAAS_LINK_NOT_ACTIVE', 409);
     return { url: '/pay/l/' + link.url_slug };
@@ -350,6 +378,9 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
       to: customer.email_id, idempotencyKey: 'saas-confirmation-' + paid.id,
       subject,
       html: source.action ? (en ? '<p>Your payment is confirmed.</p>' : '<p>Votre paiement est confirmé.</p>')
+        : source.convertsTrial
+          ? (en ? '<p>Your payment is confirmed. Your subscription continues on the same environment.</p>'
+            : '<p>Votre paiement est confirmé. Votre abonnement se poursuit sur le même environnement.</p>')
         : en ? '<p>Your payment is confirmed. Your setup request has been submitted.</p>'
         : '<p>Votre paiement est confirmé. Votre demande de mise en service a été transmise.</p>',
     };
