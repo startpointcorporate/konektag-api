@@ -13,9 +13,10 @@ vi.mock('../../src/application/link-pay/frappe-site-routing.ts', async original 
 }));
 
 import {
-  customerReference, environmentView, ownedTrial, saasTrialCatalog, startSaasTrial, subscriptionView, trialPurchaseId,
+  customerReference, environmentView, ownedTrial, saasAccountOverview, saasTrialCatalog, startSaasTrial, subscriptionView, trialPurchaseId,
   type AccountStatus,
 } from '../../src/application/subscriptions/saas-trial.ts';
+import { processTrial, runNext } from '../../src/application/subscriptions/trial-worker.ts';
 import { beginTrialConversion } from '../../src/application/subscriptions/saas-payment.ts';
 
 const plan = { name: 'Restaurant mensuel', plan_name: 'Restaurant', item: 'REST-SOCLE', currency: 'XAF', cost: 25000,
@@ -49,7 +50,7 @@ function fakeSite(calls: Calls, docs: Record<string, any> = {}, customers: any[]
     return [];
   });
   const get = vi.fn(async (doctype: string, name: string) => {
-    if (doctype === 'Customer') return { name, k360_client_site: snapshot.site, industry: 'Restaurant', disabled: 0 };
+    if (doctype === 'Customer') return { name, alias: details.siteAlias, k360_client_site: snapshot.site, industry: 'Restaurant', disabled: 0 };
     if (doctype === 'Subscription') {
       const c = snapshot.contracts.find(c => c.subscription === name)!;
       return { name, party_type: 'Customer', party: snapshot.customer, status: c.status, k360_access_mode: c.mode,
@@ -107,13 +108,6 @@ describe('starting the trial', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
-  it('refuses a domain already assigned on this network', async () => {
-    const { site, insert, list } = fakeSite({}, docs);
-    list.mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: 'OTHER' }]);
-    await expect(startSaasTrial(site, input)).rejects.toMatchObject({ code: 'SAAS_DOMAIN_UNAVAILABLE' });
-    expect(insert).not.toHaveBeenCalled();
-  });
-
   it('does not provision a different site from the one requested', async () => {
     const { site, insert } = fakeSite({}, docs, [{ name: 'CUST-1' }], { site: 'other.erp.konektag.eu' });
     await expect(startSaasTrial(site, input)).rejects.toThrow();
@@ -129,14 +123,13 @@ describe('starting the trial', () => {
     expect(call).not.toHaveBeenCalled();
     expect(links.create).not.toHaveBeenCalled();
   });
-  it('resumes with a linked site, creates the trial and calls the existing IT service', async () => {
+  it('never creates a trial even when a domain is already assigned', async () => {
     const { site, call, insert } = fakeSite({}, docs, [{ name: 'CUST-1' }]);
     const result = await startSaasTrial(site, { ...input, companyDetails: undefined });
-    expect(insert).toHaveBeenCalledWith('Subscription', { company: input.company, party_type: 'Customer', party: 'CUST-1',
-      k360_access_mode: 'Trial', plans: [{ plan: plan.name, qty: 1 }] });
-    expect(call).toHaveBeenCalledWith('konektag_360.ticketing.it.create', expect.objectContaining({ subscription: 'SUB-T1' }));
-    expect(result.subscription).toMatchObject({ state: 'trial', end: '2026-12-24', actions: [] });
-    expect(links.create).not.toHaveBeenCalled();
+    expect(result.subscription).toBeNull();
+    expect(insert).not.toHaveBeenCalled();
+    expect(site.update).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
   });
   it('reuses the existing subscription and request on repeat', async () => {
     const { site, insert, call } = fakeSite({}, docs, [{ name: 'CUST-1' }], status());
@@ -163,6 +156,95 @@ describe('starting the trial', () => {
     const paid = { ...trialContract, subscription: 'SUB-P1', mode: 'Prepaid' as const, trial_start: null, trial_end: null };
     const { site } = fakeSite({}, docs, [{ name: 'CUST-1' }], { contracts: [paid] });
     await expect(startSaasTrial(site, input)).rejects.toMatchObject({ code: 'SAAS_TRIAL_ALREADY_USED' });
+  });
+});
+
+describe('SaaS trial job', () => {
+  const row = { account_id: '11111111-1111-4111-8111-111111111111', site_key: 'KONEKTAG_CG',
+    customer: 'CUST-1', plan_name: plan.name, domain: 'client-fictif.erp.konektag.eu' };
+  function setup(over: Partial<AccountStatus> = {}) {
+    // The integration cannot read k360_client_site, even after assignment.
+    const network = fakeSite({}, docs, [{ name: row.customer }], { site: null, ...over });
+    const doc = { name: row.customer, customer_type: 'Company', industry: 'Restaurant', disabled: 0,
+      alias: 'client-fictif', modified: 'v1', customer_primary_address: 'A1', k360_client_site: '',
+      customer_details: customerReference(row.site_key, trialPurchaseId(row.account_id)) };
+    const operator = { host: network.site.host, list: vi.fn(async (): Promise<any[]> => []),
+      get: vi.fn(async () => ({ ...doc })),
+      update: vi.fn(async (_type: string, _id: string, value: any) => Object.assign(doc, value)) };
+    return { ...network, operator, doc, run: () => processTrial(network.site, operator, row, db) };
+  }
+
+  it('locks a pending request, checks routing and records the ticket', async () => {
+    const { site, operator } = setup();
+    vi.stubEnv('MARKETPLACE_TRANSACTION_MERCHANTS', JSON.stringify({ 'konektag-cg': { site: row.site_key } }));
+    db.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FOR UPDATE SKIP LOCKED')) return { rows: [row] };
+      if (sql.includes('SELECT country')) return { rows: [{ country: 'CG' }] };
+      if (sql.includes('payment_country_mappings')) return { rows: [{ payment_country: 'CG' }] };
+      return { rows: [] };
+    });
+    try {
+      expect(await runNext(site, operator)).toBe('submitted');
+      expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET it_request=$3'), [row.site_key, row.account_id, 'MR-1']);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('keeps an unavailable worker visible without granting access to a requested domain', async () => {
+    const { site } = setup();
+    db.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('SELECT plan_name')
+      ? [{ ...row, attempts: 5, it_request: null }] : [] }));
+    const overview = await saasAccountOverview(site, { accountId: row.account_id, email: details.email, timeZone: 'Africa/Brazzaville' });
+    expect(overview).toMatchObject({ trialBlocked: true, pendingDomain: row.domain, environments: [], subscriptions: [] });
+  });
+
+  it('assigns and rereads the domain, creates the trial then submits IT as the integration', async () => {
+    const { run, operator, insert, call } = setup();
+    expect(await run()).toBe('MR-1');
+    expect(operator.update).toHaveBeenCalledWith('Customer', row.customer, { k360_client_site: row.domain, modified: 'v1' });
+    expect(operator.get).toHaveBeenCalledTimes(2);
+    expect(operator.get.mock.invocationCallOrder[1]).toBeLessThan(insert.mock.invocationCallOrder[0]);
+    expect(insert).toHaveBeenCalledWith('Subscription', { company: 'Réseau Congo', party_type: 'Customer',
+      party: row.customer, k360_access_mode: 'Trial', plans: [{ plan: row.plan_name, qty: 1 }] });
+    expect(call).toHaveBeenLastCalledWith('konektag_360.ticketing.it.create', expect.objectContaining({
+      customer: row.customer, subscription: 'SUB-T1', domain: row.domain, activity: 'Restaurant' }));
+    expect(links.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['denied','occupied','wrong owner','wrong site','not saved'])('stops before subscription and IT for %s', async reason => {
+    const { run, doc, operator, insert, call } = setup();
+    if (reason === 'denied') operator.update.mockRejectedValueOnce(new Error('Forbidden'));
+    if (reason === 'occupied') operator.list.mockResolvedValueOnce([{ name: 'other' }]);
+    if (reason === 'wrong owner') doc.customer_details = 'other';
+    if (reason === 'wrong site') doc.k360_client_site = 'other.erp.konektag.eu';
+    if (reason === 'not saved') operator.update.mockResolvedValueOnce({});
+    await expect(run()).rejects.toThrow();
+    expect(insert).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('reuses the contract after an interrupted IT submission', async () => {
+    const { run, doc, insert, operator, call } = setup({ contracts: [trialContract] });
+    doc.k360_client_site = row.domain;
+    expect(await run()).toBe('MR-1');
+    expect(operator.update).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+    expect(call).toHaveBeenLastCalledWith('konektag_360.ticketing.it.create', expect.anything());
+  });
+
+  it('reuses a verified IT ticket and never duplicates the contract', async () => {
+    const { run, doc, insert, call } = setup(status());
+    doc.k360_client_site = row.domain;
+    expect(await run()).toBe('MR-1');
+    expect(insert).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalledWith('konektag_360.ticketing.it.create', expect.anything());
+  });
+
+  it('will not provision an expired trial', async () => {
+    const { run, doc, insert, call } = setup({ contracts: [{...trialContract, trial_start:'2026-10-01', trial_end:'2026-10-10'}] });
+    doc.k360_client_site = row.domain;
+    await expect(run()).rejects.toThrow();
+    expect(insert).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
   });
 });
 

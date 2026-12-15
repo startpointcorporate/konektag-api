@@ -24,7 +24,7 @@ const body = z.object({
 }).strict();
 const json = (value: unknown, status: number) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 
-/** KON-147: starts the free trial of the first SaaS contract. No payment, no Link Pay link. */
+/** KON-147: requests a trial site through IT. No payment, no Link Pay link. */
 export const POST: RouteHandler = async ({ locals, request }) => {
   const account = locals.user?.id;
   if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
@@ -43,6 +43,8 @@ export const POST: RouteHandler = async ({ locals, request }) => {
     if (data.companyDetails && (!email || data.companyDetails.email.toLowerCase() !== email.toLowerCase()))
       return json({ error: 'SAAS_COMPANY_DETAILS_INVALID' }, 422);
     const site = konektagFrappeSite(route);
+    const enabled = (process.env.SAAS_TRIAL_NETWORKS ?? '').split(',').map(key => key.trim());
+    if (!enabled.includes(site.key)) return json({ error: 'SAAS_TRIAL_UNAVAILABLE' }, 503);
     const company = await networkCompany(site);
     const result = await startSaasTrial(site, {
       accountId: account, email: email ?? null,
@@ -50,7 +52,7 @@ export const POST: RouteHandler = async ({ locals, request }) => {
       companyDetails: data.companyDetails && { ...data.companyDetails,
         address: { ...data.companyDetails.address, country: billingCountryNames[route.paymentCountry] } },
     });
-    return json(result, result.pendingTrial ? 202 : result.created ? 201 : 200);
+    return json(result, result.pendingTrial ? 202 : 200);
   } catch (error) {
     if (error instanceof SaasTrialError) return json(error.body(), error.status);
     if (error instanceof KonektagSiteError) return json({ error: error.code }, konektagSiteErrorStatus(error));

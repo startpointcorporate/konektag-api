@@ -26,18 +26,19 @@ const unavailable = () => new FrappeSiteError('SITE_UNAVAILABLE');
 const IT = 'konektag_360.ticketing.it.';
 type Contract = AccountStatus['contracts'][number];
 
-async function requestFor(site: FrappeSite, customer: string, domain: string, contracts: Contract[]) {
+async function requestFor(site: FrappeSite, customer: string, domain: string, contracts: Contract[], ticket?: string | null) {
+  const match = async (name: string) => {
+    const detail = await site.call(IT + 'detail', { name });
+    const ctx = detail?.context;
+    if (ctx?.customer !== customer || ctx.domain !== domain ||
+        !contracts.some(c => c.subscription === ctx.subscription)) throw unavailable();
+    return { name, status: detail.status as string };
+  };
+  if (ticket) return match(ticket);
   const list = await site.call(IT + 'list_requests', {});
   if (!list?.source || !Array.isArray(list.own)) throw unavailable();
   for (const row of list.own) {
-    if (row.subject !== 'Provisionnement ' + domain) continue;
-    const detail = await site.call(IT + 'detail', { name: row.name });
-    const ctx = detail?.context;
-    if (ctx?.customer === customer && ctx.domain === domain &&
-        contracts.some(c => c.subscription === ctx.subscription)) {
-      return { name: row.name as string, status: detail.status as string };
-    }
-    throw unavailable();
+    if (row.subject === 'Provisionnement ' + domain) return match(row.name);
   }
   // The installed endpoint only exposes the latest 100. Absence from a
   // truncated history is not proof that no provisioning request exists.
@@ -45,7 +46,7 @@ async function requestFor(site: FrappeSite, customer: string, domain: string, co
   return null;
 }
 
-export async function readNetwork(site: FrappeSite, customer: string, today: string, strict = false) {
+export async function readNetwork(site: FrappeSite, customer: string, today: string, options: { strict?: boolean; domain?: string; ticket?: string | null; contractsOnly?: boolean } = {}) {
   const doc = await site.get('Customer', customer);
   if (!doc || doc.name !== customer) throw unavailable();
   const domain: string | null = doc.k360_client_site || null;
@@ -74,37 +75,27 @@ export async function readNetwork(site: FrappeSite, customer: string, today: str
       trial_start: trial ? start : null, trial_end: trial ? end : null });
   }
   let request = null;
-  if (domain && clientSite(domain) && contracts.length) {
-    try { request = await requestFor(site, customer, domain, contracts); }
-    catch (error) { if (strict) throw error; }
+  // k360_client_site is restricted. A stored choice alone never grants access.
+  const lookup = domain || options.domain;
+  if (!options.contractsOnly && lookup && clientSite(lookup) && contracts.length) {
+    try { request = await requestFor(site, customer, lookup, contracts, options.ticket); }
+    catch (error) { if (options.strict) throw error; }
   }
-  const status: AccountStatus = { customer, disabled: Number(doc.disabled) !== 0, site: domain, contracts,
+  const status: AccountStatus = { customer, disabled: Number(doc.disabled) !== 0, site: domain || (request ? lookup ?? null : null), contracts,
     environment_request: request?.name ?? null, environment_request_status: request?.status ?? null };
   return { status, industry: doc.industry as string };
 }
 
-export async function openNetworkTrial(site: FrappeSite, customer: string, plan: string, company: string, today: string, domain: string) {
-  const { status, industry } = await readNetwork(site, customer, today, true);
-  if (status.disabled || !industry) throw unavailable();
-  const existing = status.contracts.find(c => c.mode === 'Trial');
-  if (status.contracts.some(c => c.mode !== 'Trial') || (existing && existing.plan !== plan))
-    return { status, created: false, conflict: true };
-  // Only an authorised Network operator can assign the Customer's first site.
-  if (!status.site) return { status, created: false, waiting: true };
-  if (status.site !== domain || !clientSite(status.site)) throw unavailable();
-  if (!existing) {
-    await site.insert('Subscription', { company, party_type: 'Customer', party: customer,
-      k360_access_mode: 'Trial', plans: [{ plan, qty: 1 }] });
-    Object.assign(status, (await readNetwork(site, customer, today, true)).status);
-  }
-  const trial = status.contracts.find(c => c.mode === 'Trial' && c.plan === plan);
-  if (!trial || status.disabled) throw unavailable();
-  if (trial.state === 'active' && !status.environment_request) {
-    const name = await site.call(IT + 'create', { customer, subscription: trial.subscription,
-      domain: status.site, activity: industry, description: 'Essai SaaS — ' + plan });
-    if (typeof name !== 'string' || !name) throw unavailable();
-    status.environment_request = name;
-    status.environment_request_status = 'Open';
-  }
-  return { status, created: !existing };
+// Called by the worker after the operator has confirmed the exact domain.
+export async function requestTrialSite(site: FrappeSite, customer: string, plan: string, today: string, domain: string) {
+  const { status, industry } = await readNetwork(site, customer, today, { strict: true, domain });
+  const [trial] = status.contracts;
+  if (status.disabled || !industry || !clientSite(domain) || (status.site && status.site !== domain)
+      || status.contracts.length !== 1 || trial.mode !== 'Trial' || trial.plan !== plan || trial.state !== 'active')
+    throw unavailable();
+  if (status.environment_request) return status.environment_request;
+  const name = await site.call(IT + 'create', { customer, subscription: trial.subscription,
+    domain, activity: industry, description: 'Essai SaaS — ' + plan });
+  if (typeof name !== 'string' || !name) throw unavailable();
+  return name;
 }

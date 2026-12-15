@@ -44,25 +44,24 @@ export function documentSaasTrial(paths) {
   'x-source':'src/api/routes/public/saas/catalog.ts'};
 
  const trialResult = object({created:{type:'boolean'},subscription,environment:nullable(environment)});
- paths['/api/account/subscription-trial'].post = {...scope,tags:['account'],operationId:'postAccountSubscriptionTrial',summary:'Start the free trial of the first SaaS contract',
-  description:'No payment, no card, no Link Pay link. Uses the account residence country (its network). Links the account to its Customer server-side, waits for operator assignment of the site, then creates the Trial Subscription (dates set by Frappe) and the provisioning request. Idempotent per account and network: a repeat, a double click or a resumed journey returns 200 with the same contract, never a second trial or site.',
+ paths['/api/account/subscription-trial'].post = {...scope,tags:['account'],operationId:'postAccountSubscriptionTrial',summary:'Request IT provisioning for a trial',
+  description:'No payment, no card, no Link Pay link. Uses the account residence country (its network). Stores the choice for the account. Only a matching active trial allows an IT request. A separate server job binds the domain and creates the first trial. The existing IT automation provisions the site.',
   requestBody:{required:true,content:{'application/json':{schema:object({purchaseId:{...string,format:'uuid'},planName:string,locale:{type:'string',enum:['fr','en']},
    companyDetails:object({name:string,industry:string,email:{...string,format:'email'},address:object({line1:string,city:string,country:string}),siteAlias:{...string,pattern:'^(?!.*--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'}},['name','industry','email','address','siteAlias'])},['purchaseId','planName','locale'])}}},
   responses:{
    '200':response('Trial already started (same contract).',trialResult),
-   '201':response('Trial started.',trialResult),
-   '202':response('Awaiting site assignment. Repeat without companyDetails to resume.',object({created:{const:false},pendingTrial:string,subscription:{type:'null'},environment:{type:'null'}})),
+   '202':response('Request queued for domain assignment, trial creation and IT submission.',object({created:{const:false},pendingTrial:string,subscription:{type:'null'},environment:{type:'null'}})),
    '400':response('Invalid body.',error(['SUBSCRIPTION_TRIAL_INVALID'])),
    '401':response('Not signed in.',error(['UNAUTHORIZED'])),
    '409':response('Domain unavailable, contract already exists or trial refused.',error(['SAAS_DOMAIN_UNAVAILABLE','SAAS_TRIAL_ALREADY_USED','SAAS_TRIAL_UNAVAILABLE'],{subscription,environment:nullable(environment)})),
    '422':response('Country, plan or company details not usable.',error([...routing,'COMPANY_COUNTRY_NETWORK_MISMATCH','SAAS_PLAN_NOT_AVAILABLE','SAAS_COMPANY_DETAILS_INVALID'])),
-   '503':response('Network unavailable.',error([...unavailable,'SUBSCRIPTION_TRIAL_UNAVAILABLE']))},
+   '503':response('Network unavailable.',error([...unavailable,'SAAS_TRIAL_UNAVAILABLE','SUBSCRIPTION_TRIAL_UNAVAILABLE']))},
   'x-source':'src/api/routes/account/subscription-trial.ts'};
 
  paths['/api/account/saas-subscriptions'].get = {...scope,tags:['account'],operationId:'getAccountSaasSubscriptions',summary:'Mon abonnement and Mon environnement',
   description:'Contracts of the Customers linked server-side to the account (trial link or Link Pay purchases paid by the account), on the account network only. environments is empty when no site is associated (hide the block).',
   responses:{
-   '200':response('Overview.',object({country,today:date,pendingTrial:nullable(string),pendingDomain:nullable(string),subscriptions:array(subscription),environments:array(environment)})),
+   '200':response('Overview.',object({country,today:date,trialBlocked:{type:'boolean'},pendingTrial:nullable(string),pendingDomain:nullable(string),subscriptions:array(subscription),environments:array(environment)})),
    '401':response('Not signed in.',error(['UNAUTHORIZED'])),
    '422':response('Residence country missing.',error(routing)),
    '503':response('Network unavailable.',error(unavailable))},

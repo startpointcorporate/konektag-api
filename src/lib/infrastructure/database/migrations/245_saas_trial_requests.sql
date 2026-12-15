@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS konektag.saas_trial_requests (
   customer text NOT NULL,
   plan_name text NOT NULL,
   domain text NOT NULL UNIQUE,
+  it_request text,
+  attempts integer NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (site_key, account_id),
   UNIQUE (site_key, customer)
