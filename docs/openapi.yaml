@@ -20400,21 +20400,123 @@ paths:
       summary: GET /api/auth/me
       tags:
         - auth
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. This path is public at the general middleware level; any handler-specific checks
-        still apply.
+      description: Retourne le profil de la session authentifiée et la capacité serveur de modifier son identité.
       parameters: []
       responses:
         "200":
-          description: Response from the migrated handler
+          description: Profil courant.
           content:
             application/json:
-              schema: &a226 {}
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - firstName
+                  - lastName
+                  - displayName
+                  - username
+                  - email
+                  - birthDate
+                  - address
+                  - city
+                  - country
+                  - phoneNumber
+                  - kSendHistoryEmail
+                  - paymentOtpEmail
+                  - emailVerified
+                  - phoneVerified
+                  - locale
+                  - profileType
+                  - identityEditable
+                  - identityEditBlockedReason
+                properties:
+                  firstName:
+                    type: string
+                    maxLength: 100
+                  lastName:
+                    type: string
+                    maxLength: 100
+                  displayName:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  username:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                    description: Identifiant de connexion non modifiable par PUT /api/auth/me.
+                  email:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                    description: Identifiant de connexion non modifiable par PUT /api/auth/me.
+                  birthDate:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  address:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  city:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  country:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  phoneNumber:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  kSendHistoryEmail:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  paymentOtpEmail:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  emailVerified:
+                    type: boolean
+                    readOnly: true
+                  phoneVerified:
+                    type: boolean
+                    readOnly: true
+                  locale:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  profileType:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  identityEditable:
+                    type: boolean
+                    readOnly: true
+                  identityEditBlockedReason:
+                    anyOf:
+                      - type: string
+                        const: KYC_REVIEW_OR_VALIDATED
+                      - type: "null"
+                    readOnly: true
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a226
+              schema: &a226 {}
         "404":
           description: Error or redirect from the migrated handler
           content:
@@ -20443,26 +20545,39 @@ paths:
       summary: PUT /api/auth/me
       tags:
         - auth
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. This path is public at the general middleware level; any handler-specific checks
-        still apply.
+      description: Modifie uniquement firstName et/ou lastName pour la session authentifiée. Les identifiants de connexion et
+        tous les autres champs sont rejetés. La modification est verrouillée pendant le traitement ou la revue KYC et
+        après validation.
       parameters: []
       responses:
         "200":
-          description: Response from the migrated handler
-          content:
-            application/json:
-              schema: &a227 {}
+          description: Identité mise à jour dans Keycloak et la copie chiffrée PostgreSQL.
         "400":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a227
+          description: INVALID_JSON
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a227
+              schema: &a227 {}
+        "409":
+          description: IDENTITY_EDIT_LOCKED_KYC — modification interdite pendant une revue KYC ou après validation.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - error
+                  - reason
+                properties:
+                  error:
+                    type: string
+                    const: IDENTITY_EDIT_LOCKED_KYC
+                  reason:
+                    type: string
+                    const: KYC_REVIEW_OR_VALIDATED
+        "422":
+          description: INVALID_IDENTITY_UPDATE — champ absent, inconnu, vide ou trop long.
         "500":
           description: Error or redirect from the migrated handler
           content:
@@ -20478,13 +20593,27 @@ paths:
         - keycloakOAuth: []
       x-source: src/api/routes/auth/me.ts
       x-error-codes:
+        - INVALID_JSON
+        - INVALID_IDENTITY_UPDATE
         - Failed to update profile
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {}
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                firstName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                lastName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
   /api/auth/reset-password:
     post:
       operationId: post__api_auth_reset_password

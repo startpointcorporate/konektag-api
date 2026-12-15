@@ -14,4 +14,20 @@ describe('KeycloakAdapter', () => {
       'Keycloak admin token request failed: 401 {"endpoint":"https://login.konektag.eu/auth/realms/konektag/protocol/openid-connect/token","error":"invalid_client","error_description":"Invalid client credentials"}',
     );
   });
+
+  it('updates first and last name on the Keycloak user representation', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'admin-token', expires_in: 60 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'kc-id', username: 'ada', firstName: 'Old', attributes: { locale: ['fr'] } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = new KeycloakAdapter('https://login.example.invalid', 'konektag', 'frontend', 'admin', 'secret');
+
+    await adapter.updateUserIdentity('kc-id', { firstName: 'Ada', lastName: 'Lovelace' });
+
+    const request = fetchMock.mock.calls[2][1];
+    expect(JSON.parse(String(request.body))).toMatchObject({
+      username: 'ada', firstName: 'Ada', lastName: 'Lovelace', attributes: { locale: ['fr'] },
+    });
+  });
 });

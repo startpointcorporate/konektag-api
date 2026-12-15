@@ -1,5 +1,21 @@
 import { keycloakAdapter } from '../../infrastructure/adapters/keycloak-adapter.ts';
 import pool from '../../infrastructure/database/pool.ts';
+import { encryptionService } from '../../infrastructure/adapters/encryption-service.ts';
+
+export const IDENTITY_EDIT_LOCKED = 'IDENTITY_EDIT_LOCKED_KYC' as const;
+
+export class IdentityEditLockedError extends Error {
+  readonly code = IDENTITY_EDIT_LOCKED;
+
+  constructor() {
+    super(IDENTITY_EDIT_LOCKED);
+  }
+}
+
+export interface IdentityUpdate {
+  firstName?: string;
+  lastName?: string;
+}
 
 export class AuthService {
   async exchangeCode(code: string, codeVerifier: string, redirectUri: string) {
@@ -53,55 +69,50 @@ export class AuthService {
     }
   }
 
-  async updateUserProfile(keycloakId: string, profileData: Record<string, unknown>) {
+  async updateUserProfile(keycloakId: string, profileData: IdentityUpdate) {
     const client = await pool.connect();
-    const has = (key: string) => Object.prototype.hasOwnProperty.call(profileData, key);
-    const optionalString = (key: string): string | null | undefined => {
-      if (!has(key)) return undefined;
-      const value = profileData[key];
-      if (value == null) return null;
-      return typeof value === 'string' ? value.trim() || null : undefined;
-    };
 
     try {
       await client.query('BEGIN');
 
-      // First/last name live in Keycloak. Omitted values remain unchanged; an explicit
-      // empty value clears the optional attribute.
-      if (has('firstName') || has('lastName')) {
-        const keycloakAttributes: Record<string, string> = {};
-        if (has('firstName')) keycloakAttributes.firstName = String(profileData.firstName ?? '').trim();
-        if (has('lastName')) keycloakAttributes.lastName = String(profileData.lastName ?? '').trim();
-        await keycloakAdapter.updateUserAttributes(keycloakId, keycloakAttributes);
+      const { rows } = await client.query(
+        `SELECT u.id, u.state, u.encrypted_data,
+                EXISTS (
+                  SELECT 1 FROM konektag.kyc_orders k
+                  WHERE k.user_id = u.id AND k.deleted_at IS NULL
+                    AND k.status IN ('processing', 'pending_review', 'verified')
+                ) AS has_locked_kyc
+         FROM konektag.users u
+         WHERE u.keycloak_id = $1 AND u.deleted_at IS NULL
+         FOR UPDATE`,
+        [keycloakId],
+      );
+      const dbUser = rows[0];
+      if (!dbUser) throw new Error('USER_NOT_FOUND');
+      if (['KYC_PROCESSING', 'KYC_PENDING_REVIEW', 'KYC_VALIDATED'].includes(dbUser.state)
+        || dbUser.has_locked_kyc === true) {
+        throw new IdentityEditLockedError();
       }
 
-      const columnByField: Record<string, string> = {
-        displayName: 'display_name',
-        birthDate: 'birth_date',
-        address: 'address',
-        city: 'city',
-        country: 'country',
-        phoneNumber: 'phone_number',
-        kSendHistoryEmail: 'k_send_history_email',
-        paymentOtpEmail: 'payment_otp_email',
-      };
+      const identity: IdentityUpdate = {};
+      if (profileData.firstName !== undefined) identity.firstName = profileData.firstName.trim();
+      if (profileData.lastName !== undefined) identity.lastName = profileData.lastName.trim();
 
-      const updateFields: string[] = [];
-      const values: Array<string | null> = [];
-      let paramIndex = 1;
-
-      for (const [field, column] of Object.entries(columnByField)) {
-        const value = optionalString(field);
-        if (value === undefined) continue;
-        updateFields.push(`${column} = $${paramIndex++}`);
-        values.push(value);
+      let encryptedProfile: Record<string, unknown> = {};
+      if (dbUser.encrypted_data) {
+        encryptedProfile = JSON.parse(encryptionService.decrypt(dbUser.encrypted_data));
       }
+      const encryptedData = encryptionService.encrypt(JSON.stringify({ ...encryptedProfile, ...identity }));
 
-      if (updateFields.length > 0) {
-        const query = `UPDATE konektag.users SET ${updateFields.join(', ')} WHERE keycloak_id = $${paramIndex} AND deleted_at IS NULL`;
-        values.push(keycloakId);
-        await client.query(query, values);
-      }
+      // Prepare the PostgreSQL copy before mutating Keycloak so a local encryption
+      // failure cannot leave the two identity stores divergent.
+      await keycloakAdapter.updateUserIdentity(keycloakId, identity);
+      await client.query(
+        `UPDATE konektag.users
+         SET encrypted_data = $1, updated_at = now(), version = version + 1
+         WHERE id = $2`,
+        [encryptedData, dbUser.id],
+      );
 
       await client.query('COMMIT');
     } catch (error) {

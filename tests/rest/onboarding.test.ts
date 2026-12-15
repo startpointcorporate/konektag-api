@@ -165,13 +165,13 @@ describe('auth profile', () => {
     expect(m.query).not.toHaveBeenCalled(); expect(m.updateUserProfile).not.toHaveBeenCalled(); expect(m.getUser).not.toHaveBeenCalled();
   });
   it('updates only the authenticated Keycloak principal', async () => {
-    const c = ctx('/api/auth/me', { firstName: 'Grace', displayName: null }); c.locals.user = { keycloak_id: 'kc-owner' };
+    const c = ctx('/api/auth/me', { firstName: 'Grace' }); c.locals.user = { keycloak_id: 'kc-owner' };
     expect(await (await updateMe(c)).json()).toEqual({ message: 'Profile updated successfully' });
-    expect(m.updateUserProfile).toHaveBeenCalledWith('kc-owner', { firstName: 'Grace', displayName: null });
+    expect(m.updateUserProfile).toHaveBeenCalledWith('kc-owner', { firstName: 'Grace' });
   });
-  it.each([{ firstName: 1 }, { phoneNumber: false }])('rejects invalid profile %j without writing', async body => {
+  it.each([{ firstName: 1 }, { phoneNumber: false }, { username: 'other-login' }, { email: 'other@example.invalid' }])('rejects invalid profile %j without writing', async body => {
     const c = ctx('/api/auth/me', body); c.locals.user = { keycloak_id: 'kc-owner' };
-    const response = await updateMe(c); expect(response.status).toBe(400); expect(await response.json()).toHaveProperty('error'); expect(m.updateUserProfile).not.toHaveBeenCalled();
+    const response = await updateMe(c); expect(response.status).toBe(422); expect(await response.json()).toMatchObject({ error: 'INVALID_IDENTITY_UPDATE' }); expect(m.updateUserProfile).not.toHaveBeenCalled();
   });
   it('preserves the missing profile error', async () => {
     const c = ctx('/api/auth/me'); c.locals.user = { keycloak_id: 'kc-missing' };

@@ -38,6 +38,20 @@ it('documents the published marketplace listing and facets contract',()=>{
   expect(paths['/api/public/marketplace/facets'].get.responses['200'].content['application/json'].schema.properties.countries.items.properties.cities.items.required).toContain('id');
 });
 
+it('publishes the strict current-user identity contract',()=>{
+  const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
+  const route=paths['/api/auth/me'];
+  const profile=route.get.responses['200'].content['application/json'].schema;
+  expect(profile.required).toContain('identityEditable');
+  expect(profile.properties.identityEditBlockedReason.anyOf[0].const).toBe('KYC_REVIEW_OR_VALIDATED');
+  expect(profile.properties.username.readOnly).toBe(true);
+  expect(profile.properties.email.readOnly).toBe(true);
+  const update=route.put.requestBody.content['application/json'].schema;
+  expect(Object.keys(update.properties).sort()).toEqual(['firstName','lastName']);
+  expect(update.additionalProperties).toBe(false);
+  expect(route.put.responses['409'].content['application/json'].schema.properties.error.const).toBe('IDENTITY_EDIT_LOCKED_KYC');
+});
+
 it('publishes the exact KYC admin contract for the Web',()=>{
   const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
   const list=paths['/api/admin/kyc'].get;
