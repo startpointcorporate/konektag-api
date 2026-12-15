@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {db,reset,sql,failure,consumed,writes,call,id,actor} from './database';
-const external=vi.hoisted(()=>({directGrant:vi.fn(),resetPassword:vi.fn(),updateUserAttributes:vi.fn(),connect:vi.fn()}));
+const external=vi.hoisted(()=>({getUser:vi.fn(),updateUserIdentity:vi.fn(),directGrant:vi.fn(),resetPassword:vi.fn(),updateUserAttributes:vi.fn(),connect:vi.fn()}));
 vi.mock('../../../src/infrastructure/database/pool.ts',()=>({default:db}));
 vi.mock('../../../src/infrastructure/adapters/keycloak-adapter.ts',()=>({keycloakAdapter:external,KeycloakAdapter:class {directGrant=external.directGrant;resetPassword=external.resetPassword;}}));
 vi.mock('../../../src/infrastructure/adapters/redis-adapter.ts',()=>({RedisAdapter:class {connect=external.connect;}}));
@@ -18,12 +18,13 @@ describe('[REST BUSINESS POST /api/account/update-profile]',()=>{
  const source='account/update-profile';
  it('requires identity and whitelisted nonempty profile fields before reading encrypted data',async()=>{expect(await(await call(source,'POST',{}, {signedIn:false})).json()).toEqual({error:'UNAUTHORIZED'});expect(await(await call(source,'POST',{role:'admin'})).json()).toEqual({error:'Champ non autorisé: role'});expect(await(await call(source,'POST',{})).json()).toEqual({error:'Aucun champ à mettre à jour'});expect(db.query).not.toHaveBeenCalled();});
  it('decrypts, merges and encrypts the actual session profile and emits a PII-free change event',async()=>{
-  const crypto=await encrypted();sql(/SELECT id, encrypted_data/,[{id:actor,encrypted_data:crypto.encrypt(JSON.stringify({firstName:'Old',lastName:'Keep',email:'private@example.invalid'}))}],v=>expect(v).toEqual(['kc-owner']));
+  external.getUser.mockResolvedValueOnce({ firstName: 'Old' }).mockResolvedValueOnce({ firstName: 'Ada' });
+  const crypto=await encrypted();sql(/SELECT u.id, u.encrypted_data/,[{id:actor,encrypted_data:crypto.encrypt(JSON.stringify({firstName:'Old',lastName:'Keep',email:'private@example.invalid'}))}],v=>expect(v).toEqual(['kc-owner']));
   sql(/UPDATE konektag.users/,[],v=>{expect(v[1]).toBe(actor);expect(Buffer.isBuffer(v[0])).toBe(true);expect(JSON.parse(crypto.decrypt(v[0]))).toEqual({firstName:'Ada',lastName:'Keep',email:'private@example.invalid',locale:'fr'});});
   sql(/INSERT INTO konektag.outbox_events/,[],v=>{expect(v[1]).toBe(actor);expect(JSON.parse(v[2])).toEqual({userId:actor,keycloakId:'kc-owner',changedFields:['firstName','locale']});expect(v[2]).not.toContain('Ada');expect(v[2]).not.toContain('private@example.invalid');});
-  expect(await(await call(source,'POST',{firstName:'Ada',locale:'fr'})).json()).toEqual({success:true,changedFields:['firstName','locale']});expect(db.query.mock.calls.some(([q])=>q==='COMMIT')).toBe(true);consumed();
+  expect(await(await call(source,'POST',{firstName:'Ada',locale:'fr'})).json()).toEqual({success:true,changedFields:['firstName','locale']});expect(external.updateUserIdentity).toHaveBeenCalledWith('kc-owner',{firstName:'Ada'});expect(db.query.mock.calls.some(([q])=>q==='COMMIT')).toBe(true);consumed();
  });
- it('refuses unreadable encrypted PII without persisting an empty replacement',async()=>{sql(/SELECT id, encrypted_data/,[{id:actor,encrypted_data:Buffer.from('broken')}]);const r=await call(source,'POST',{firstName:'Ada'});expect(r.status).toBe(500);expect(await r.json()).toEqual({error:'Erreur de déchiffrement'});expect(writes()).toEqual([]);consumed();});
+ it('refuses unreadable encrypted PII without persisting an empty replacement',async()=>{sql(/SELECT u.id, u.encrypted_data/,[{id:actor,encrypted_data:Buffer.from('broken')}]);const r=await call(source,'POST',{firstName:'Ada'});expect(r.status).toBe(500);expect(await r.json()).toEqual({error:'Erreur de déchiffrement'});expect(writes()).toEqual([]);consumed();});
 });
 describe('[REST BUSINESS POST /api/email/send-verification]',()=>{
  const source='email/send-verification';

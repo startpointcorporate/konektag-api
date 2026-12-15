@@ -1,3 +1,4 @@
+import { randomInt, createHash } from 'node:crypto';
 import { createClient, type RedisClientType } from 'redis';
 import { OnboardingError } from '../../domain/DomainErrors.ts';
 
@@ -60,6 +61,32 @@ export class RedisAdapter {
   }
 
   // ── OTP ──────────────────────────────────────────
+
+  // Profile changes never share the public registration verification flag.
+  async issueProfileCode(subject: string, address: string): Promise<string | null> {
+    await this.ensureConnected();
+    const key = 'profile-email:' + subject;
+    if (!await this.client.set(key + ':cooldown', '1', { NX: true, EX: 60 })) return null;
+    const code = String(randomInt(100000, 1000000));
+    const digest = createHash('sha256').update(address + ':' + code).digest('hex');
+    await this.client.multi().set(key, digest, { EX: 300 }).del(key + ':tries').exec();
+    return code;
+  }
+
+  async consumeProfileCode(subject: string, address: string, code: string): Promise<boolean> {
+    await this.ensureConnected();
+    const key = 'profile-email:' + subject;
+    const digest = createHash('sha256').update(address + ':' + code).digest('hex');
+    const result = await this.client.eval(`
+      local value = redis.call('GET', KEYS[1])
+      if not value then return 0 end
+      if value == ARGV[1] then redis.call('DEL', KEYS[1], KEYS[2]); return 1 end
+      local tries = redis.call('INCR', KEYS[2])
+      redis.call('EXPIRE', KEYS[2], 300)
+      if tries >= 5 then redis.call('DEL', KEYS[1]) end
+      return 0`, { keys: [key, key + ':tries'], arguments: [digest] });
+    return result === 1;
+  }
 
   async setOtp(identifier: string): Promise<string> {
     const key = identifier.trim().toLowerCase();

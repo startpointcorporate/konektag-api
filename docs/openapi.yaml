@@ -17713,27 +17713,6 @@ paths:
                       error:
                         type: string
                         const: Aucun champ à mettre à jour
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: Utilisateur introuvable
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                        const: Erreur de déchiffrement
-                  - type: object
-                    properties:
-                      userId: {}
-                      keycloakId: {}
-                      changedFields: {}
-                  - type: object
-                    properties:
-                      success:
-                        type: boolean
-                        const: true
-                      changedFields: {}
         "400":
           description: Error or redirect from the migrated handler
           content:
@@ -17744,7 +17723,9 @@ paths:
           content:
             application/json:
               schema: *a190
-        "404":
+        "409":
+          description: Même verrou KYC que PUT /api/auth/me.
+        "422":
           description: Error or redirect from the migrated handler
           content:
             application/json:
@@ -17766,8 +17747,8 @@ paths:
       x-error-codes:
         - UNAUTHORIZED
         - Aucun champ à mettre à jour
-        - Utilisateur introuvable
-        - Erreur de déchiffrement
+        - INVALID_IDENTITY_UPDATE
+        - PROFILE_UPDATE_FAILED
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       requestBody:
         required: true
@@ -20400,21 +20381,122 @@ paths:
       summary: GET /api/auth/me
       tags:
         - auth
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. This path is public at the general middleware level; any handler-specific checks
-        still apply.
+      description: Retourne le profil de la session authentifiée et la capacité serveur de modifier son identité.
       parameters: []
       responses:
         "200":
-          description: Response from the migrated handler
+          description: Profil courant.
           content:
             application/json:
-              schema: &a226 {}
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - firstName
+                  - lastName
+                  - displayName
+                  - username
+                  - email
+                  - birthDate
+                  - address
+                  - city
+                  - country
+                  - phoneNumber
+                  - kSendHistoryEmail
+                  - paymentOtpEmail
+                  - emailVerified
+                  - phoneVerified
+                  - locale
+                  - profileType
+                  - identityEditable
+                  - identityEditBlockedReason
+                  - legalCountry
+                properties:
+                  firstName:
+                    type: string
+                    maxLength: 100
+                  lastName:
+                    type: string
+                    maxLength: 100
+                  displayName:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  username:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                    description: Identifiant de connexion non modifiable par PUT /api/auth/me.
+                  email:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    description: Nouvelle adresse avec code et confirmation du mot de passe actuel.
+                  birthDate:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  address:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  city:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  country:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  phoneNumber:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  kSendHistoryEmail:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  paymentOtpEmail:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  emailVerified:
+                    type: boolean
+                    readOnly: true
+                  phoneVerified:
+                    type: boolean
+                    readOnly: true
+                  locale:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  profileType:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                    readOnly: true
+                  legalCountry:
+                    anyOf:
+                      - type: string
+                      - type: "null"
+                  identityEditBlockedReason:
+                    enum:
+                      - null
+                      - KYC_REVIEW_OR_VALIDATED
+                  identityLockDetail:
+                    enum:
+                      - null
+                      - KYC_IN_REVIEW
+                      - KYC_REVALIDATION_REQUIRED
+                  identityEditable:
+                    type: boolean
+                    readOnly: true
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a226
+              schema: &a226 {}
         "404":
           description: Error or redirect from the migrated handler
           content:
@@ -20443,31 +20525,39 @@ paths:
       summary: PUT /api/auth/me
       tags:
         - auth
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. This path is public at the general middleware level; any handler-specific checks
-        still apply.
+      description: Modification partielle du compte connecté. Envoyer requestEmailCode seul puis confirmer la nouvelle adresse
+        avec emailCode et currentPassword. Le code expire après cinq minutes. Le login et le mot de passe ne sont pas
+        modifiables. Le pays légal nécessite une nouvelle acceptation des deux documents actifs. Le verrou KYC concerne
+        firstName, lastName et birthDate.
       parameters: []
       responses:
         "200":
-          description: Response from the migrated handler
-          content:
-            application/json:
-              schema: &a227 {}
+          description: Profil mis à jour.
+        "202":
+          description: EMAIL_CODE_SENT
         "400":
-          description: Error or redirect from the migrated handler
-          content:
-            application/json:
-              schema: *a227
+          description: INVALID_JSON
         "401":
           description: Error or redirect from the migrated handler
           content:
             application/json:
-              schema: *a227
+              schema: &a227 {}
+        "403":
+          description: CURRENT_PASSWORD_INVALID
+        "409":
+          description: IDENTITY_EDIT_LOCKED_KYC (KYC_REVIEW_OR_VALIDATED) — KYC_IN_REVIEW, KYC_REVALIDATION_REQUIRED,
+            IDENTITY_CONFLICT ou LEGAL_DOCUMENTS_CHANGED
+        "422":
+          description: INVALID_IDENTITY_UPDATE, INVALID_EMAIL_CODE ou EMAIL_VERIFICATION_REQUIRED
+        "429":
+          description: EMAIL_CODE_RATE_LIMITED
         "500":
           description: Error or redirect from the migrated handler
           content:
             application/json:
               schema: *a227
+        "503":
+          description: Indisponibilité du fournisseur ou PROFILE_RECONCILIATION_REQUIRED
         default:
           description: Additional responses from authentication, authorization, KYC, idempotency or the shared application
             service. See x-source and x-error-codes.
@@ -20478,13 +20568,147 @@ paths:
         - keycloakOAuth: []
       x-source: src/api/routes/auth/me.ts
       x-error-codes:
+        - INVALID_JSON
+        - INVALID_IDENTITY_UPDATE
+        - IDENTITY_EDIT_LOCKED_KYC
         - Failed to update profile
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {}
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  minProperties: 1
+                  properties:
+                    firstName:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    lastName:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    displayName:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                    birthDate:
+                      type:
+                        - string
+                        - "null"
+                      format: date
+                    address:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                    city:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                    country:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                    phoneNumber:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                      description: Facultatif. Une modification désactive phoneVerified.
+                    paymentOtpEmail:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                    kSendHistoryEmail:
+                      anyOf:
+                        - type: string
+                        - type: "null"
+                    email:
+                      type: string
+                      format: email
+                      maxLength: 255
+                    emailCode:
+                      type: string
+                      pattern: ^[0-9]{6}$
+                      writeOnly: true
+                    currentPassword:
+                      type: string
+                      format: password
+                      writeOnly: true
+                    locale:
+                      enum:
+                        - fr
+                        - en
+                        - ar
+                        - pt
+                        - es
+                        - sw
+                        - ha
+                        - yo
+                        - zh
+                        - hi
+                    legalCountry:
+                      type: string
+                      pattern: ^[a-zA-Z]{2}$
+                    acceptedTerms:
+                      const: true
+                    legalDocuments:
+                      type: array
+                      minItems: 2
+                      maxItems: 2
+                      items:
+                        type: object
+                        required:
+                          - id
+                          - type
+                          - country
+                          - version
+                          - content
+                          - url
+                          - hash
+                        properties:
+                          id:
+                            type: string
+                          type:
+                            enum:
+                              - terms
+                              - privacy
+                          country:
+                            type: string
+                          version:
+                            type: string
+                          content:
+                            type: string
+                          url:
+                            type: string
+                            format: uri
+                          hash:
+                            type: string
+                            pattern: ^[a-f0-9]{64}$
+                  dependentRequired:
+                    email:
+                      - emailCode
+                      - currentPassword
+                    legalCountry:
+                      - acceptedTerms
+                      - legalDocuments
+                    legalDocuments:
+                      - acceptedTerms
+                      - legalCountry
+                    acceptedTerms:
+                      - legalDocuments
+                      - legalCountry
+                - type: object
+                  additionalProperties: false
+                  required:
+                    - requestEmailCode
+                  properties:
+                    requestEmailCode:
+                      type: string
+                      format: email
+                      maxLength: 255
   /api/auth/reset-password:
     post:
       operationId: post__api_auth_reset_password

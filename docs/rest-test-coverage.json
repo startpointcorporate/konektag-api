@@ -8,8 +8,8 @@
     "blocked": 1,
     "uncovered": 0,
     "businessUncovered": 344,
-    "executedTests": 3193,
-    "passedTests": 3193
+    "executedTests": 3227,
+    "passedTests": 3227
   },
   "operations": [
     {
@@ -3957,6 +3957,16 @@
         },
         {
           "file": "tests/rest/onboarding.test.ts",
+          "name": "auth profile rejects invalid profile {\"username\":\"other-login\"} without writing",
+          "level": "unit"
+        },
+        {
+          "file": "tests/rest/onboarding.test.ts",
+          "name": "auth profile rejects invalid profile {\"email\":\"other@example.invalid\"} without writing",
+          "level": "unit"
+        },
+        {
+          "file": "tests/rest/onboarding.test.ts",
           "name": "auth profile preserves the missing profile error",
           "level": "unit"
         },
@@ -3992,7 +4002,7 @@
         }
       ],
       "assertions": [
-        "Authenticated profile envelope and owner binding, field validation, missing user and anonymous refusal without effects.",
+        "Authenticated profile envelope and owner binding, strict firstName/lastName update validation, login identifier refusal, missing user and anonymous refusal without effects.",
         "Real router and session middleware, authenticated profile body, expired-access refresh with two secure cookies, invalid API credentials never fall back to cookies.",
         "routing and dynamic parameters",
         "raw body, query and cookie preservation",
@@ -4000,7 +4010,8 @@
         "no database or handler execution"
       ],
       "candidates": [
-        "tests/rest/onboarding.test.ts"
+        "tests/rest/onboarding.test.ts",
+        "tests/unit/auth-me-identity-route.test.ts"
       ],
       "constraints": []
     },
@@ -22858,6 +22869,16 @@
         },
         {
           "file": "tests/rest/onboarding.test.ts",
+          "name": "auth profile rejects invalid profile {\"username\":\"other-login\"} without writing",
+          "level": "unit"
+        },
+        {
+          "file": "tests/rest/onboarding.test.ts",
+          "name": "auth profile rejects invalid profile {\"email\":\"other@example.invalid\"} without writing",
+          "level": "unit"
+        },
+        {
+          "file": "tests/rest/onboarding.test.ts",
           "name": "auth profile preserves the missing profile error",
           "level": "unit"
         },
@@ -22873,14 +22894,15 @@
         }
       ],
       "assertions": [
-        "Authenticated profile envelope and owner binding, field validation, missing user and anonymous refusal without effects.",
+        "Authenticated profile envelope and owner binding, strict firstName/lastName update validation, login identifier refusal, missing user and anonymous refusal without effects.",
         "routing and dynamic parameters",
         "raw body, query and cookie preservation",
         "credential refusal",
         "no database or handler execution"
       ],
       "candidates": [
-        "tests/rest/onboarding.test.ts"
+        "tests/rest/onboarding.test.ts",
+        "tests/unit/auth-me-identity-route.test.ts"
       ],
       "constraints": []
     },

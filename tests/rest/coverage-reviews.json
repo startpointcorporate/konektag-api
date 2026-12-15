@@ -1579,7 +1579,7 @@
       "Normalized active-user lookup and availability body; short names perform no lookup."
     ],
     "constraints": [],
-    "sha256": "a2db04aa92c81574c3617ac48e63cfac354b3b9eb48fd246d6404b665e0cf9d2",
+    "sha256": "9c9b956534bd9257c6819ff9801335e16b3e974c34652d7b8b7b0128c6aa2cf0",
     "tests": [
       "onboarding username rejects short username  without reading users",
       "onboarding username rejects short username ab without reading users",
@@ -1605,7 +1605,7 @@
     "constraints": [
       "Known defect #7: sendTemplate(false) still reports success. Correction proposed, production code unchanged."
     ],
-    "sha256": "a2db04aa92c81574c3617ac48e63cfac354b3b9eb48fd246d6404b665e0cf9d2",
+    "sha256": "9c9b956534bd9257c6819ff9801335e16b3e974c34652d7b8b7b0128c6aa2cf0",
     "tests": [
       "onboarding OTP sends the generated OTP to the normalized recipient with locale fallback",
       "onboarding OTP characterizes issue #7: a false Resend result still produces a success response",
@@ -1631,7 +1631,7 @@
       "Exact email/code verification and invalid/expired/rate-limited error bodies."
     ],
     "constraints": [],
-    "sha256": "a2db04aa92c81574c3617ac48e63cfac354b3b9eb48fd246d6404b665e0cf9d2",
+    "sha256": "9c9b956534bd9257c6819ff9801335e16b3e974c34652d7b8b7b0128c6aa2cf0",
     "tests": [
       "onboarding OTP verify rejects malformed JSON without calling providers",
       "onboarding OTP verify rejects invalid fields without calling providers",
@@ -1657,7 +1657,7 @@
       "Applicable legal evidence body, normalized country/locale and no-store; invalid country performs no read."
     ],
     "constraints": [],
-    "sha256": "a2db04aa92c81574c3617ac48e63cfac354b3b9eb48fd246d6404b665e0cf9d2",
+    "sha256": "9c9b956534bd9257c6819ff9801335e16b3e974c34652d7b8b7b0128c6aa2cf0",
     "tests": [
       "onboarding legal evidence and registration returns country-specific legal evidence without caching it",
       "onboarding legal evidence and registration rejects a missing legal country without loading documents"
@@ -1679,7 +1679,7 @@
       "Registration evidence, OTP consumption ordering, idempotency/conflict errors, frontend cookies; invalid requests do not create accounts."
     ],
     "constraints": [],
-    "sha256": "a2db04aa92c81574c3617ac48e63cfac354b3b9eb48fd246d6404b665e0cf9d2",
+    "sha256": "9c9b956534bd9257c6819ff9801335e16b3e974c34652d7b8b7b0128c6aa2cf0",
     "tests": [
       "onboarding legal evidence and registration returns country-specific legal evidence without caching it",
       "onboarding legal evidence and registration rejects a missing legal country without loading documents",
@@ -1710,10 +1710,10 @@
       "refusal"
     ],
     "assertions": [
-      "Authenticated profile envelope and owner binding, field validation, missing user and anonymous refusal without effects."
+      "Authenticated profile envelope and owner binding, strict firstName/lastName update validation, login identifier refusal, missing user and anonymous refusal without effects."
     ],
     "constraints": [],
-    "sha256": "a2db04aa92c81574c3617ac48e63cfac354b3b9eb48fd246d6404b665e0cf9d2",
+    "sha256": "9c9b956534bd9257c6819ff9801335e16b3e974c34652d7b8b7b0128c6aa2cf0",
     "tests": [
       "onboarding legal evidence and registration runs the onboarding HTTP handlers in order and preserves the frontend session envelope",
       "auth profile GET refuses anonymous access before providers",
@@ -1721,6 +1721,8 @@
       "auth profile updates only the authenticated Keycloak principal",
       "auth profile rejects invalid profile {\"firstName\":1} without writing",
       "auth profile rejects invalid profile {\"phoneNumber\":false} without writing",
+      "auth profile rejects invalid profile {\"username\":\"other-login\"} without writing",
+      "auth profile rejects invalid profile {\"email\":\"other@example.invalid\"} without writing",
       "auth profile preserves the missing profile error"
     ]
   },

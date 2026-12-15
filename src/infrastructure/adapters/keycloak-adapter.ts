@@ -16,7 +16,11 @@ interface KeycloakUserInput {
 
 /** Subset of the Keycloak admin user representation read by the application. */
 export interface KeycloakUserRepresentation {
+  username?: string;
+  emailVerified?: boolean;
   email?: string;
+  firstName?: string;
+  lastName?: string;
   attributes?: Record<string, string[]>;
 }
 
@@ -284,6 +288,35 @@ export class KeycloakAdapter {
         body: JSON.stringify(safe),
       },
     );
+  }
+
+  async updateUserIdentity(
+    keycloakId: string,
+    identity: { firstName?: string; lastName?: string; email?: string; emailVerified?: boolean },
+  ): Promise<void> {
+    const token = await this.getAdminToken();
+    const url = `${this.baseUrl}/admin/realms/${this.realm}/users/${keycloakId}`;
+    const getRes = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!getRes.ok) throw new Error(`Failed to get user ${keycloakId}`);
+
+    const user = await getRes.json();
+    const { id, access, createdTimestamp, ...safe } = user;
+    if (identity.email !== undefined) {
+      safe.email = identity.email;
+      safe.emailVerified = identity.emailVerified;
+    }
+    if (identity.firstName !== undefined) safe.firstName = identity.firstName;
+    if (identity.lastName !== undefined) safe.lastName = identity.lastName;
+
+    const result = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(safe),
+    });
+    if (!result.ok) throw new Error(result.status === 409 ? 'IDENTITY_CONFLICT' : 'KEYCLOAK_WRITE_FAILED');
   }
 
   async setUserEnabled(keycloakId: string, enabled: boolean): Promise<void> {

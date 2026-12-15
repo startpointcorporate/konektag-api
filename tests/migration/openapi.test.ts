@@ -38,6 +38,24 @@ it('documents the published marketplace listing and facets contract',()=>{
   expect(paths['/api/public/marketplace/facets'].get.responses['200'].content['application/json'].schema.properties.countries.items.properties.cities.items.required).toContain('id');
 });
 
+it('publishes the strict current-user identity contract',()=>{
+  const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
+  const route=paths['/api/auth/me'];
+  const profile=route.get.responses['200'].content['application/json'].schema;
+  expect(profile.required).toContain('identityEditable');
+  expect(profile.properties).toHaveProperty('identityEditBlockedReason');
+  expect(profile.properties.username.readOnly).toBe(true);
+  const [update, challenge]=route.put.requestBody.content['application/json'].schema.oneOf;
+  expect(Object.keys(update.properties)).toEqual(expect.arrayContaining(['firstName','lastName','displayName','address','birthDate','country','city','paymentOtpEmail','kSendHistoryEmail','email','phoneNumber','legalCountry','legalDocuments','locale']));
+  expect(update.properties).not.toHaveProperty('username');
+  expect(update.properties).not.toHaveProperty('password');
+  expect(update.properties.currentPassword.writeOnly).toBe(true);
+  expect(profile.properties).not.toHaveProperty('currentPassword');
+  expect(challenge.required).toEqual(['requestEmailCode']);
+  expect(update.additionalProperties).toBe(false);
+  expect(route.put.responses['409'].description).toContain('KYC_IN_REVIEW');
+});
+
 it('publishes the exact KYC admin contract for the Web',()=>{
   const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
   const list=paths['/api/admin/kyc'].get;
