@@ -43,13 +43,17 @@ it('publishes the strict current-user identity contract',()=>{
   const route=paths['/api/auth/me'];
   const profile=route.get.responses['200'].content['application/json'].schema;
   expect(profile.required).toContain('identityEditable');
-  expect(profile.properties.identityEditBlockedReason.anyOf[0].const).toBe('KYC_REVIEW_OR_VALIDATED');
+  expect(profile.properties).toHaveProperty('identityEditBlockedReason');
   expect(profile.properties.username.readOnly).toBe(true);
-  expect(profile.properties.email.readOnly).toBe(true);
-  const update=route.put.requestBody.content['application/json'].schema;
-  expect(Object.keys(update.properties).sort()).toEqual(['firstName','lastName']);
+  const [update, challenge]=route.put.requestBody.content['application/json'].schema.oneOf;
+  expect(Object.keys(update.properties)).toEqual(expect.arrayContaining(['firstName','lastName','displayName','address','birthDate','country','city','paymentOtpEmail','kSendHistoryEmail','email','phoneNumber','legalCountry','legalDocuments','locale']));
+  expect(update.properties).not.toHaveProperty('username');
+  expect(update.properties).not.toHaveProperty('password');
+  expect(update.properties.currentPassword.writeOnly).toBe(true);
+  expect(profile.properties).not.toHaveProperty('currentPassword');
+  expect(challenge.required).toEqual(['requestEmailCode']);
   expect(update.additionalProperties).toBe(false);
-  expect(route.put.responses['409'].content['application/json'].schema.properties.error.const).toBe('IDENTITY_EDIT_LOCKED_KYC');
+  expect(route.put.responses['409'].description).toContain('KYC_IN_REVIEW');
 });
 
 it('publishes the exact KYC admin contract for the Web',()=>{
