@@ -10,7 +10,7 @@ vi.mock('../../src/infrastructure/adapters/keycloak-adapter.ts', () => ({ keyclo
 vi.mock('../../src/infrastructure/adapters/encryption-service.ts', () => ({ encryptionService: {
   decrypt: m.decrypt, encrypt: m.encrypt,
 } }));
-import { AuthService, IdentityEditLockedError } from '../../src/application/services/auth-service.ts';
+import { AuthService } from '../../src/application/services/auth-service.ts';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -18,13 +18,13 @@ beforeEach(() => {
   m.encrypt.mockReturnValue(Buffer.from('updated'));
   m.query.mockImplementation(async (sql: string) => {
     if (sql.includes('SELECT u.id')) return { rows: [{
-      id: 'user-id', state: 'OTP_VERIFIED', encrypted_data: Buffer.from('old'), has_locked_kyc: false,
+      id: 'user-id', encrypted_data: Buffer.from('old'),
     }] };
     return { rows: [] };
   });
 });
 
-describe('AuthService identity consistency and KYC lock', () => {
+describe('AuthService identity consistency', () => {
   it('locks the user row and updates Keycloak plus encrypted PostgreSQL identity', async () => {
     await new AuthService().updateUserProfile('session-keycloak-id', { firstName: 'Ada', lastName: 'Lovelace' });
     expect(m.updateUserIdentity).toHaveBeenCalledWith('session-keycloak-id', { firstName: 'Ada', lastName: 'Lovelace' });
@@ -35,17 +35,14 @@ describe('AuthService identity consistency and KYC lock', () => {
     expect(m.release).toHaveBeenCalled();
   });
 
-  it.each([
-    { state: 'KYC_PENDING_REVIEW', has_locked_kyc: false },
-    { state: 'COMPLETED', has_locked_kyc: true },
-  ])('rejects identity changes for locked KYC state %j', async locked => {
-    m.query.mockImplementation(async (sql: string) => sql.includes('SELECT u.id')
-      ? { rows: [{ id: 'user-id', encrypted_data: Buffer.from('old'), ...locked }] }
-      : { rows: [] });
-    await expect(new AuthService().updateUserProfile('session-keycloak-id', { firstName: 'Ada' }))
-      .rejects.toBeInstanceOf(IdentityEditLockedError);
-    expect(m.updateUserIdentity).not.toHaveBeenCalled();
-    expect(m.query).toHaveBeenCalledWith('ROLLBACK');
+  it.each(['KYC_PENDING_REVIEW', 'KYC_VALIDATED'])(
+    'does not use %s as a reason to block identity changes', async state => {
+      m.query.mockImplementation(async (sql: string) => sql.includes('SELECT u.id')
+        ? { rows: [{ id: 'user-id', state, encrypted_data: Buffer.from('old') }] }
+        : { rows: [] });
+      await new AuthService().updateUserProfile('session-keycloak-id', { firstName: 'Ada' });
+      expect(m.updateUserIdentity).toHaveBeenCalledWith('session-keycloak-id', { firstName: 'Ada' });
+      expect(m.query).toHaveBeenCalledWith('COMMIT');
   });
 
   it('does not mutate Keycloak when the encrypted PostgreSQL copy cannot be prepared', async () => {

@@ -2,16 +2,6 @@ import { keycloakAdapter } from '../../infrastructure/adapters/keycloak-adapter.
 import pool from '../../infrastructure/database/pool.ts';
 import { encryptionService } from '../../infrastructure/adapters/encryption-service.ts';
 
-export const IDENTITY_EDIT_LOCKED = 'IDENTITY_EDIT_LOCKED_KYC' as const;
-
-export class IdentityEditLockedError extends Error {
-  readonly code = IDENTITY_EDIT_LOCKED;
-
-  constructor() {
-    super(IDENTITY_EDIT_LOCKED);
-  }
-}
-
 export interface IdentityUpdate {
   firstName?: string;
   lastName?: string;
@@ -76,12 +66,7 @@ export class AuthService {
       await client.query('BEGIN');
 
       const { rows } = await client.query(
-        `SELECT u.id, u.state, u.encrypted_data,
-                EXISTS (
-                  SELECT 1 FROM konektag.kyc_orders k
-                  WHERE k.user_id = u.id AND k.deleted_at IS NULL
-                    AND k.status IN ('processing', 'pending_review', 'verified')
-                ) AS has_locked_kyc
+        `SELECT u.id, u.encrypted_data
          FROM konektag.users u
          WHERE u.keycloak_id = $1 AND u.deleted_at IS NULL
          FOR UPDATE`,
@@ -89,10 +74,6 @@ export class AuthService {
       );
       const dbUser = rows[0];
       if (!dbUser) throw new Error('USER_NOT_FOUND');
-      if (['KYC_PROCESSING', 'KYC_PENDING_REVIEW', 'KYC_VALIDATED'].includes(dbUser.state)
-        || dbUser.has_locked_kyc === true) {
-        throw new IdentityEditLockedError();
-      }
 
       const identity: IdentityUpdate = {};
       if (profileData.firstName !== undefined) identity.firstName = profileData.firstName.trim();

@@ -10,7 +10,7 @@ export function documentAuthMe(paths) {
     required: [
       'firstName', 'lastName', 'displayName', 'username', 'email', 'birthDate', 'address', 'city',
       'country', 'phoneNumber', 'kSendHistoryEmail', 'paymentOtpEmail', 'emailVerified', 'phoneVerified',
-      'locale', 'profileType', 'identityEditable', 'identityEditBlockedReason',
+      'locale', 'profileType', 'identityEditable',
     ],
     properties: {
       firstName: { type: 'string', maxLength: 100 },
@@ -30,16 +30,12 @@ export function documentAuthMe(paths) {
       locale: { ...nullableString(), readOnly: true },
       profileType: { ...nullableString(), readOnly: true },
       identityEditable: { type: 'boolean', readOnly: true },
-      identityEditBlockedReason: {
-        anyOf: [{ type: 'string', const: 'KYC_REVIEW_OR_VALIDATED' }, { type: 'null' }],
-        readOnly: true,
-      },
     },
   };
   route.get.description = 'Retourne le profil de la session authentifiée et la capacité serveur de modifier son identité.';
   route.get.responses['200'] = { description: 'Profil courant.', content: { 'application/json': { schema: profile } } };
 
-  route.put.description = 'Modifie uniquement firstName et/ou lastName pour la session authentifiée. Les identifiants de connexion et tous les autres champs sont rejetés. La modification est verrouillée pendant le traitement ou la revue KYC et après validation.';
+  route.put.description = 'Modifie uniquement firstName et/ou lastName pour la session authentifiée, quel que soit le statut KYC. Les identifiants de connexion et tous les autres champs sont rejetés.';
   route.put.requestBody = {
     required: true,
     content: { 'application/json': { schema: {
@@ -52,15 +48,6 @@ export function documentAuthMe(paths) {
   };
   route.put.responses['200'] = { description: 'Identité mise à jour dans Keycloak et la copie chiffrée PostgreSQL.' };
   route.put.responses['400'] = { description: 'INVALID_JSON' };
-  route.put.responses['409'] = {
-    description: 'IDENTITY_EDIT_LOCKED_KYC — modification interdite pendant une revue KYC ou après validation.',
-    content: { 'application/json': { schema: {
-      type: 'object', additionalProperties: false, required: ['error', 'reason'],
-      properties: {
-        error: { type: 'string', const: 'IDENTITY_EDIT_LOCKED_KYC' },
-        reason: { type: 'string', const: 'KYC_REVIEW_OR_VALIDATED' },
-      },
-    } } },
-  };
+  delete route.put.responses['409'];
   route.put.responses['422'] = { description: 'INVALID_IDENTITY_UPDATE — champ absent, inconnu, vide ou trop long.' };
 }
