@@ -19,8 +19,8 @@ const body = z.object({
       city: z.string().trim().min(1).max(140),
       country: z.string().trim().min(1).max(140),
     }).strict(),
-    siteAlias: z.string().trim().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/).optional(),
-  }).strict(),
+    siteAlias: z.string().trim().toLowerCase().min(1).max(63),
+  }).strict().optional(),
 }).strict();
 const json = (value: unknown, status: number) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -37,17 +37,20 @@ export const POST: RouteHandler = async ({ locals, request }) => {
     const country = countryCodeFromInput(profile?.country);
     if (!country) return json({ error: 'RESIDENCE_COUNTRY_INVALID' }, 422);
     const route = await routeKonektagFlow('subscription-trial', country);
-    if (countryCodeFromInput(data.companyDetails.address.country) !== route.paymentCountry)
+    if (data.companyDetails && countryCodeFromInput(data.companyDetails.address.country) !== route.paymentCountry)
       return json({ error: 'COMPANY_COUNTRY_NETWORK_MISMATCH' }, 422);
+    const email = (locals.user as { email?: string }).email;
+    if (data.companyDetails && (!email || data.companyDetails.email.toLowerCase() !== email.toLowerCase()))
+      return json({ error: 'SAAS_COMPANY_DETAILS_INVALID' }, 422);
     const site = konektagFrappeSite(route);
     const company = await networkCompany(site);
     const result = await startSaasTrial(site, {
-      accountId: account, email: (locals.user as { email?: string }).email ?? null,
+      accountId: account, email: email ?? null,
       planName: data.planName, company, operationId: data.purchaseId, timeZone: route.timezone,
-      companyDetails: { ...data.companyDetails,
+      companyDetails: data.companyDetails && { ...data.companyDetails,
         address: { ...data.companyDetails.address, country: billingCountryNames[route.paymentCountry] } },
     });
-    return json(result, result.created ? 201 : 200);
+    return json(result, result.pendingTrial ? 202 : result.created ? 201 : 200);
   } catch (error) {
     if (error instanceof SaasTrialError) return json(error.body(), error.status);
     if (error instanceof KonektagSiteError) return json({ error: error.code }, konektagSiteErrorStatus(error));

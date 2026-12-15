@@ -1,12 +1,4 @@
-/**
- * SaaS free trial, Mon abonnement and Mon environnement (KON-147).
- *
- * Konektag 360 (Frappe) owns the contract: trial dates, first-contract rule, site
- * reservation and provisioning request (konektag_360 `lifecycle.saas.start_trial`,
- * `trial_terms`, `account_status`). This module never computes a trial duration, a
- * price or a tax: it links the Konektag account to its Customer and maps the Frappe
- * state to the Web contract.
- */
+import { clientSite, openNetworkTrial, preview, readNetwork } from './network-trial.ts';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import pool from '../../infrastructure/database/pool.ts';
@@ -15,6 +7,7 @@ import { createSubscriptionCustomer, SubscriptionCustomerError, type CompanyDeta
 import { provisionedActivity } from './provisioned-activity.ts';
 
 export type SaasTrialErrorCode =
+  | 'SAAS_DOMAIN_UNAVAILABLE'
   | 'SAAS_PLAN_NOT_AVAILABLE'
   | 'SAAS_TRIAL_ALREADY_USED'
   | 'SAAS_TRIAL_UNAVAILABLE'
@@ -33,10 +26,6 @@ export class SaasTrialError extends Error {
   body() { return { error: this.code, ...(this.detail ?? {}) }; }
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Customer sites are served under konektag.eu only: never redirect to another domain. */
-const SITE_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.konektag\.eu$/;
-
 export async function networkCompany(site: FrappeSite): Promise<string> {
   const companies = await site.list('Company', [], ['name'], 2);
   const company = companies[0]?.name;
@@ -52,13 +41,6 @@ export function billablePlan(plan: any, currency: string | undefined) {
     && Number(plan.cost) > 0 && !!currency && plan.currency === currency;
 }
 
-type TrialTerms = { start: string; end: string; days: number };
-
-function validTerms(value: any): value is TrialTerms {
-  return !!value && DATE.test(value.start) && DATE.test(value.end)
-    && Number.isInteger(value.days) && value.days > 0;
-}
-
 /** Public catalogue: eligible plans, monthly price and the trial rule effective in Frappe today. */
 export async function saasTrialCatalog(site: FrappeSite) {
   const company = await networkCompany(site);
@@ -68,17 +50,16 @@ export async function saasTrialCatalog(site: FrappeSite) {
     ['billing_interval_count', '=', 1], ['currency', '=', currency ?? ''],
   ], ['name', 'plan_name', 'item', 'currency', 'cost', 'price_determination', 'billing_interval', 'billing_interval_count'],
   100, 'name asc')).filter(plan => billablePlan(plan, currency));
-  const terms = plans.length === 0 ? {} : await site.call('konektag_360.lifecycle.saas.trial_terms', {
-    plan_names: JSON.stringify(plans.map(plan => plan.name)),
-  });
+  const trial = preview(site);
+  if (!trial) throw new SaasTrialError('SAAS_TRIAL_UNAVAILABLE', 503);
   return {
     currency: currency ?? null,
-    plans: plans.filter(plan => validTerms(terms?.[plan.name])).map(plan => ({
+    plans: plans.map(plan => ({
       id: plan.name,
       label: plan.plan_name || plan.name,
       activity: provisionedActivity(plan.item, '') || null,
       price: { amount: String(plan.cost), currency: plan.currency, interval: 'month', taxIncluded: false },
-      trial: { days: terms[plan.name].days, start: terms[plan.name].start, end: terms[plan.name].end },
+      trial,
     })),
   };
 }
@@ -123,18 +104,11 @@ export type AccountStatus = {
   environment_request: string | null; environment_request_status: string | null; contracts: Contract[];
 };
 
-function validStatus(value: any, customer: string): value is AccountStatus {
-  return value?.customer === customer && typeof value.disabled === 'boolean' && Array.isArray(value.contracts)
-    && value.contracts.every((c: any) => typeof c?.subscription === 'string'
-      && ['Trial', 'Prepaid', 'Project Included'].includes(c.mode)
-      && ['active', 'scheduled', 'expired', 'revoked', 'pending'].includes(c.state)
-      && (c.end === null || DATE.test(c.end)) && (c.trial_end === null || DATE.test(c.trial_end)));
-}
-
-async function accountStatus(site: FrappeSite, customer: string): Promise<AccountStatus> {
-  const status = await site.call('konektag_360.lifecycle.saas.account_status', { customer_name: customer });
-  if (!validStatus(status, customer)) throw new SaasTrialError('SAAS_ACCOUNT_STATUS_UNAVAILABLE', 503);
-  return status;
+async function pendingPlan(db: Pick<PoolClient, 'query'>, site: FrappeSite, id: string, customer: string) {
+  const { rows } = await db.query(
+    'SELECT plan_name, domain FROM konektag.saas_trial_requests WHERE site_key=$1 AND account_id=$2 AND customer=$3',
+    [site.key, id, customer]);
+  return rows[0] as { plan_name: string; domain: string } | undefined;
 }
 
 const daysBetween = (from: string, to: string) =>
@@ -156,14 +130,14 @@ export function subscriptionView(status: AccountStatus, plans: Map<string, any>,
   const prepaid = contracts.filter(c => c.mode === 'Prepaid');
   let state: 'trial' | 'trial_expired' | 'active' | 'payment_processing' | 'expired' | 'suspended';
   let end: string | null;
-  if (status.disabled || (paid.length > 0 && paid.every(c => c.state === 'revoked'))) {
+  if (status.disabled || (trial?.state === 'revoked' && !paid.length) || (paid.length > 0 && paid.every(c => c.state === 'revoked'))) {
     state = 'suspended'; end = null;
   } else if (current) {
     state = 'active';
     end = live.map(c => c.end).filter((d): d is string => !!d).sort().at(-1) ?? null;
   } else if (trial && trial.state === 'active') {
     state = 'trial'; end = trial.trial_end ?? trial.end;
-  } else if (paid.some(c => c.state === 'pending' || c.state === 'scheduled')) {
+  } else if (trial?.state === 'pending' || trial?.state === 'scheduled' || paid.some(c => c.state === 'pending' || c.state === 'scheduled')) {
     state = 'payment_processing'; end = null;
   } else if (paid.length === 0 && trial) {
     state = 'trial_expired'; end = trial.trial_end ?? trial.end;
@@ -174,7 +148,8 @@ export function subscriptionView(status: AccountStatus, plans: Map<string, any>,
   const next = trial && trial.state === 'active' ? live.find(c => c.state === 'scheduled') ?? null : null;
   const reference = current ?? next ?? prepaid.at(-1) ?? trial;
   const actions: { action: 'subscribe' | 'reactivate' | 'renew'; subscription: string }[] = [];
-  if ((state === 'trial' || state === 'trial_expired') && trial && prepaid.length === 0 && !next)
+  if (state === 'trial_expired' && trial && status.site && clientSite(status.site)
+      && ['Resolved', 'Closed'].includes(status.environment_request_status ?? '') && prepaid.length === 0 && !next)
     actions.push({ action: 'subscribe', subscription: trial.subscription });
   const renewable = prepaid.filter(c => c.state !== 'pending' && c.state !== 'revoked').at(-1);
   if (state === 'active' && renewable) actions.push({ action: 'renew', subscription: renewable.subscription });
@@ -199,7 +174,7 @@ export function subscriptionView(status: AccountStatus, plans: Map<string, any>,
 export function environmentView(status: AccountStatus, email: string | null) {
   if (!status.site) return null;
   const allowed = !status.disabled && status.contracts.some(c => c.state === 'active');
-  const valid = SITE_HOST.test(status.site);
+  const valid = clientSite(status.site);
   const request = status.environment_request_status;
   const provisioning = !status.environment_request || !valid ? 'unavailable'
     : request === 'Resolved' || request === 'Closed' ? 'ready'
@@ -225,14 +200,16 @@ async function plansOf(site: FrappeSite, statuses: AccountStatus[]) {
 
 /** Mon abonnement and Mon environnement of the account on its network. */
 export async function saasAccountOverview(site: FrappeSite, input: { accountId: string; email: string | null; timeZone: string }) {
-  const { all } = await accountCustomers(site, input.accountId);
-  const statuses = (await Promise.all(all.map(customer => accountStatus(site, customer))))
-    .filter(status => status.contracts.length > 0);
-  const plans = await plansOf(site, statuses);
+  const { all, trial } = await accountCustomers(site, input.accountId);
   const today = localToday(input.timeZone);
+  const statuses = await Promise.all(all.map(async customer => (await readNetwork(site, customer, today)).status));
+  const pending = statuses.find(s => s.customer === trial && !s.disabled && (!s.contracts.length ||
+    (!s.environment_request && s.contracts.length === 1 && s.contracts[0].mode === 'Trial' && s.contracts[0].state === 'active')));
+  const request = pending ? (await pendingPlan(pool, site, input.accountId, pending.customer)) ?? null : null;
+  const plans = await plansOf(site, statuses);
   return {
-    today,
-    subscriptions: statuses.map(status => subscriptionView(status, plans, today)),
+    today, pendingTrial: request?.plan_name ?? null, pendingDomain: request?.domain ?? null,
+    subscriptions: statuses.filter(s => s.contracts.length).map(status => subscriptionView(status, plans, today)),
     environments: statuses.map(status => environmentView(status, input.email)).filter(Boolean),
   };
 }
@@ -258,23 +235,36 @@ async function lock<T>(key: string, run: (client: PoolClient) => Promise<T>): Pr
  */
 export async function startSaasTrial(site: FrappeSite, input: {
   accountId: string; email: string | null; planName: string; company: string;
-  companyDetails: CompanyDetails; operationId: string; timeZone: string;
+  companyDetails?: CompanyDetails; operationId: string; timeZone: string;
 }) {
   return lock('saas-trial:' + site.key + ':' + input.accountId, async client => {
     const { trial, all } = await accountCustomers(site, input.accountId, client);
-    if (!trial && all.length > 0) {
+    if (all.some(id => id !== trial)) {
       // The account already holds a paid contract on this network: no trial is offered.
       throw new SaasTrialError('SAAS_TRIAL_ALREADY_USED', 409);
     }
+    const plan = await site.get('Subscription Plan', input.planName).catch((error: unknown) => {
+      if (error instanceof FrappeSiteError && error.code === 'SITE_REJECTED') return null;
+      throw error;
+    });
+    const company = await site.get('Company', input.company);
+    if (!preview(site) || plan?.name !== input.planName || !billablePlan(plan, company?.default_currency))
+      throw new SaasTrialError('SAAS_PLAN_NOT_AVAILABLE', 422);
     let customer = trial;
-    if (!customer) {
-      const plan = await site.get('Subscription Plan', input.planName).catch((error: unknown) => {
-        if (error instanceof FrappeSiteError && error.code === 'SITE_REJECTED') return null;
-        throw error;
-      });
-      const company = await site.get('Company', input.company);
-      if (plan?.name !== input.planName || !billablePlan(plan, company?.default_currency))
-        throw new SaasTrialError('SAAS_PLAN_NOT_AVAILABLE', 422);
+    const requested = customer ? await pendingPlan(client, site, input.accountId, customer) : undefined;
+    let domain = requested?.domain;
+    if (!customer || !requested) {
+      if (!input.companyDetails) throw new SaasTrialError('SAAS_COMPANY_DETAILS_INVALID', 422);
+      const alias = input.companyDetails.siteAlias;
+      domain = alias + '.erp.konektag.eu';
+      if (!alias || alias.includes('--') || !clientSite(domain))
+        throw new SaasTrialError('SAAS_DOMAIN_UNAVAILABLE', 409);
+      // Serialize requests for a shared hostname across all API networks.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['saas-domain:' + domain]);
+      const reserved = await client.query('SELECT 1 FROM konektag.saas_trial_requests WHERE domain=$1', [domain]);
+      if (reserved.rows.length || (await site.list('Customer', [['k360_client_site', '=', domain]], ['name'], 1))
+          .some(row => row.name !== customer))
+        throw new SaasTrialError('SAAS_DOMAIN_UNAVAILABLE', 409);
       try {
         customer = await createSubscriptionCustomer(site, trialPurchaseId(input.accountId), {
           ...input.companyDetails, industry: provisionedActivity(plan.item, input.companyDetails.industry),
@@ -283,26 +273,21 @@ export async function startSaasTrial(site: FrappeSite, input: {
         if (error instanceof SubscriptionCustomerError) throw new SaasTrialError('SAAS_COMPANY_DETAILS_INVALID', 422);
         throw error;
       }
+      await client.query('INSERT INTO konektag.saas_trial_requests(site_key,account_id,customer,plan_name,domain) VALUES($1,$2,$3,$4,$5)',
+        [site.key, input.accountId, customer, plan.name, domain]);
+    } else if (requested.plan_name !== input.planName ||
+        (input.companyDetails && domain !== input.companyDetails.siteAlias + '.erp.konektag.eu')) {
+      throw new SaasTrialError('SAAS_TRIAL_ALREADY_USED', 409);
     }
-    let started: AccountStatus & { created?: boolean };
-    try {
-      started = await site.call('konektag_360.lifecycle.saas.start_trial', {
-        customer_name: customer, plan_name: input.planName, company: input.company, operation: input.operationId,
-      });
-    } catch (error) {
-      if (error instanceof FrappeSiteError && error.code === 'SITE_REJECTED')
-        throw new SaasTrialError('SAAS_TRIAL_UNAVAILABLE', 409);
-      throw error;
-    }
-    if (!validStatus(started, customer) || typeof started.created !== 'boolean')
-      throw new SaasTrialError('SAAS_ACCOUNT_STATUS_UNAVAILABLE', 503);
-    const plans = await plansOf(site, [started]);
+    if (!domain) throw new SaasTrialError('SAAS_DOMAIN_UNAVAILABLE', 409);
     const today = localToday(input.timeZone);
+    const { status: started, created, waiting, conflict } = await openNetworkTrial(site, customer, plan.name, input.company, today, domain);
+    if (waiting) return { created: false, pendingTrial: plan.name, subscription: null, environment: null };
+    if (conflict) throw new SaasTrialError('SAAS_TRIAL_ALREADY_USED', 409);
+    const plans = await plansOf(site, [started]);
     const subscription = subscriptionView(started, plans, today);
     const environment = environmentView(started, input.email);
-    if (!started.created && started.contracts.some(c => c.mode !== 'Trial'))
-      throw new SaasTrialError('SAAS_TRIAL_ALREADY_USED', 409, { subscription, environment });
-    return { created: started.created, subscription, environment };
+    return { created, subscription, environment };
   });
 }
 
@@ -310,10 +295,16 @@ export async function startSaasTrial(site: FrappeSite, input: {
 export async function ownedTrial(site: FrappeSite, accountId: string, subscription: string) {
   const customer = await trialCustomer(site, accountId);
   if (!customer) throw new SaasTrialError('SUBSCRIPTION_NOT_AVAILABLE', 404);
-  const status = await accountStatus(site, customer);
+  const terms = preview(site);
+  if (!terms) throw new SaasTrialError('SAAS_ACCOUNT_STATUS_UNAVAILABLE', 503);
+  const { status } = await readNetwork(site, customer, terms.start);
   const trial = status.contracts.find(c => c.mode === 'Trial' && c.subscription === subscription);
   if (!trial || status.disabled) throw new SaasTrialError('SUBSCRIPTION_NOT_AVAILABLE', 404);
   if (status.contracts.some(c => c.mode !== 'Trial')) throw new SaasTrialError('SUBSCRIPTION_ALREADY_PAID', 409);
+  // The installed apply() rejects a scheduled entitlement. Never collect money before it can activate.
+  if (trial.state !== 'expired' || !status.site || !clientSite(status.site)
+      || !['Resolved', 'Closed'].includes(status.environment_request_status ?? ''))
+    throw new SaasTrialError('SAAS_TRIAL_UNAVAILABLE', 409);
   if (!trial.plan) throw new SaasTrialError('SUBSCRIPTION_NOT_AVAILABLE', 404);
   return { customer, plan: trial.plan };
 }

@@ -1,5 +1,5 @@
 import type { RouteHandler } from '../../../http';
-import { isKonektagCountry, konektagFrappeSite, KonektagSiteError, konektagSiteErrorStatus, routeKonektagFlow } from '../../../../application/shared/konektag-site.ts';
+import { konektagFrappeSite, KonektagSiteError, konektagSiteErrorStatus, routeKonektagFlow } from '../../../../application/shared/konektag-site.ts';
 import { SaasTrialError, saasTrialCatalog } from '../../../../application/subscriptions/saas-trial.ts';
 
 const headers = { 'Cache-Control': 'no-store' };
@@ -11,8 +11,6 @@ export const GET: RouteHandler = async ({ url }) => {
   if (!/^[A-Z]{2}$/.test(country)) return json({ error: 'SAAS_CATALOG_INVALID' }, 400);
   try {
     const route = await routeKonektagFlow('saas-public-catalog', country);
-    if (!isKonektagCountry(country) || route.paymentCountry !== country)
-      return json({ error: 'SAAS_COUNTRY_UNSUPPORTED' }, 422);
     return json({ country: route.paymentCountry, ...await saasTrialCatalog(konektagFrappeSite(route)) });
   } catch (error) {
     if (error instanceof SaasTrialError) return json(error.body(), error.status);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrappeSite } from '../../src/application/marketplace-transactions/frappe-site.ts';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn() }));
@@ -20,7 +20,7 @@ import { beginTrialConversion } from '../../src/application/subscriptions/saas-p
 
 const plan = { name: 'Restaurant mensuel', plan_name: 'Restaurant', item: 'REST-SOCLE', currency: 'XAF', cost: 25000,
   price_determination: 'Fixed Rate', billing_interval: 'Month', billing_interval_count: 1 };
-const details = { name: 'Client fictif', industry: 'Restaurant', email: 'client@example.test',
+const details = { siteAlias: 'client-fictif', name: 'Client fictif', industry: 'Restaurant', email: 'client@example.test',
   address: { line1: '1 rue fictive', city: 'Brazzaville', country: 'Congo' } };
 const trialContract = { subscription: 'SUB-T1', plan: plan.name, mode: 'Trial' as const, status: 'Trialing',
   trial_start: '2026-12-15', trial_end: '2026-12-24', start: '2026-12-15', end: '2026-12-24', state: 'active' as const };
@@ -31,44 +31,61 @@ const status = (over: Partial<AccountStatus> = {}): AccountStatus => ({
 const plans = new Map([[plan.name, plan]]);
 
 type Calls = Record<string, (args: any) => any>;
-function fakeSite(calls: Calls, docs: Record<string, any> = {}, customers: any[] = []) {
-  const call = vi.fn(async (method: string, args: any) => calls[method](args));
+function fakeSite(calls: Calls, docs: Record<string, any> = {}, customers: any[] = [], initial: Partial<AccountStatus> = {}) {
+  const snapshot = status({ contracts: [], environment_request: null, ...initial });
+  const call = vi.fn(async (method: string, args: any) => {
+    if (method === 'konektag_360.ticketing.it.list_requests') return { source: true, own: snapshot.environment_request
+      ? [{ name: snapshot.environment_request, subject: 'Provisionnement ' + snapshot.site }] : [] };
+    if (method === 'konektag_360.ticketing.it.detail') return { status: snapshot.environment_request_status,
+      context: { customer: snapshot.customer, domain: snapshot.site, subscription: 'SUB-T1' } };
+    if (method === 'konektag_360.ticketing.it.create') return 'MR-1';
+    return calls[method](args);
+  });
   const list = vi.fn(async (doctype: string) => {
     if (doctype === 'Company') return [{ name: 'Réseau Congo' }];
     if (doctype === 'Customer') return customers;
+    if (doctype === 'Subscription') return snapshot.contracts.map(c => ({ name: c.subscription }));
     if (doctype === 'Subscription Plan') return [plan, { ...plan, name: 'Annuel', billing_interval: 'Year' }];
-    if (doctype === 'Address') return [];
     return [];
   });
-  const get = vi.fn(async (doctype: string, name: string) => docs[doctype + '/' + name] ?? null);
-  const insert = vi.fn(async (doctype: string, doc: any) => ({ name: doctype === 'Customer' ? 'CUST-1' : 'ADDR-1',
-    customer_type: 'Company', disabled: 0, links: [{ link_doctype: 'Customer', link_name: 'CUST-1' }], ...doc }));
-  const update = vi.fn();
-  return { site: { key: 'KONEKTAG_CG', host: 'cg.test', call, list, get, insert, update } as unknown as FrappeSite,
-    call, list, insert };
+  const get = vi.fn(async (doctype: string, name: string) => {
+    if (doctype === 'Customer') return { name, k360_client_site: snapshot.site, industry: 'Restaurant', disabled: 0 };
+    if (doctype === 'Subscription') {
+      const c = snapshot.contracts.find(c => c.subscription === name)!;
+      return { name, party_type: 'Customer', party: snapshot.customer, status: c.status, k360_access_mode: c.mode,
+        trial_period_start: c.trial_start, trial_period_end: c.trial_end, plans: [{ plan: c.plan }] };
+    }
+    return docs[doctype + '/' + name] ?? null;
+  });
+  const insert = vi.fn(async (doctype: string, doc: any) => {
+    if (doctype === 'Subscription') snapshot.contracts.push(trialContract);
+    return { name: doctype === 'Customer' ? 'CUST-1' : 'ADDR-1', customer_type: 'Company', disabled: 0,
+      links: [{ link_doctype: 'Customer', link_name: 'CUST-1' }], ...doc };
+  });
+  return { site: { key: 'KONEKTAG_CG', host: 'congo.erp.konektag.eu', call, list, get, insert, update: vi.fn() } as FrappeSite, call, list, insert };
 }
 const docs = { 'Company/Réseau Congo': { name: 'Réseau Congo', default_currency: 'XAF' }, ['Subscription Plan/' + plan.name]: plan };
 
 beforeEach(() => {
-  db.query.mockReset().mockResolvedValue({ rows: [] });
+  db.query.mockReset().mockImplementation(async (sql: string) =>
+    ({ rows: sql.includes('SELECT plan_name') ? [{ plan_name: plan.name, domain: 'client-fictif.erp.konektag.eu' }] : [] }));
   links.create.mockReset();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-15T12:00Z'));
 });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('public catalogue', () => {
-  it('publishes eligible plans with the trial dates computed by Frappe, never a local duration', async () => {
-    const { site, call } = fakeSite({
-      'konektag_360.lifecycle.saas.trial_terms': () => ({ [plan.name]: { start: '2026-12-15', end: '2026-12-21', days: 7 } }),
-    }, docs);
+  it('previews the installed network rule and excludes yearly plans without a custom RPC', async () => {
+    const { site, call } = fakeSite({}, docs);
     const catalog = await saasTrialCatalog(site);
-    expect(call).toHaveBeenCalledWith('konektag_360.lifecycle.saas.trial_terms', { plan_names: JSON.stringify([plan.name]) });
-    expect(catalog).toEqual({ currency: 'XAF', plans: [{ id: plan.name, label: 'Restaurant', activity: 'Restaurant',
-      price: { amount: '25000', currency: 'XAF', interval: 'month', taxIncluded: false },
-      trial: { days: 7, start: '2026-12-15', end: '2026-12-21' } }] });
+    expect(catalog.plans).toHaveLength(1);
+    expect(catalog.plans[0].trial).toEqual({ start: '2026-12-15', end: '2026-12-24', days: 10 });
+    expect(call).not.toHaveBeenCalled();
   });
-
-  it('hides a plan whose trial rule Frappe does not return', async () => {
-    const { site } = fakeSite({ 'konektag_360.lifecycle.saas.trial_terms': () => ({}) }, docs);
-    expect((await saasTrialCatalog(site)).plans).toEqual([]);
+  it('fails closed outside known networks', async () => {
+    const { site } = fakeSite({}, docs);
+    await expect(saasTrialCatalog({ ...site, host: 'other.example' })).rejects.toMatchObject({ status: 503 });
   });
 });
 
@@ -76,30 +93,58 @@ describe('starting the trial', () => {
   const input = { accountId: '11111111-1111-4111-8111-111111111111', email: 'client@example.test', planName: plan.name,
     company: 'Réseau Congo', companyDetails: details, operationId: '22222222-2222-4222-8222-222222222222', timeZone: 'Africa/Brazzaville' };
 
-  it('creates the Customer and the Frappe Trial without any payment link', async () => {
-    const { site, call, insert } = fakeSite({
-      'konektag_360.lifecycle.saas.start_trial': () => ({ ...status(), created: true }),
-    }, docs);
-    const result = await startSaasTrial(site, input);
-    expect(insert).toHaveBeenCalledWith('Customer', expect.objectContaining({
-      customer_details: customerReference('KONEKTAG_CG', trialPurchaseId(input.accountId)), industry: 'Restaurant' }));
-    expect(call).toHaveBeenCalledWith('konektag_360.lifecycle.saas.start_trial', {
-      customer_name: 'CUST-1', plan_name: plan.name, company: 'Réseau Congo', operation: input.operationId });
-    expect(links.create).not.toHaveBeenCalled();
-    expect(result.created).toBe(true);
-    expect(result.subscription).toMatchObject({ state: 'trial', end: '2026-12-24',
-      actions: [{ action: 'subscribe', subscription: 'SUB-T1' }] });
-    expect(result.environment).toMatchObject({ state: 'preparing', url: null, login: null, connect: null });
+  it.each(['', 'congo', 'liban', 'europe', 'bad--name', 'another.example', '-test', 'a'.repeat(64)])('rejects invalid or reserved alias %s', async siteAlias => {
+    const { site, insert } = fakeSite({}, docs);
+    await expect(startSaasTrial(site, { ...input, companyDetails: { ...details, siteAlias } }))
+      .rejects.toMatchObject({ code: 'SAAS_DOMAIN_UNAVAILABLE' });
+    expect(insert).not.toHaveBeenCalled();
   });
 
-  it('returns the same contract on a repeat or a double click, without a second Customer', async () => {
-    const { site, insert } = fakeSite({
-      'konektag_360.lifecycle.saas.start_trial': () => ({ ...status(), created: false }),
-    }, docs, [{ name: 'CUST-1' }]);
-    const result = await startSaasTrial(site, { ...input, operationId: '33333333-3333-4333-8333-333333333333' });
+  it('refuses another account’s pending domain before any Customer write', async () => {
+    db.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('WHERE domain=$1') ? [{}] : [] }));
+    const { site, insert } = fakeSite({}, docs);
+    await expect(startSaasTrial(site, input)).rejects.toMatchObject({ code: 'SAAS_DOMAIN_UNAVAILABLE' });
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a domain already assigned on this network', async () => {
+    const { site, insert, list } = fakeSite({}, docs);
+    list.mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: 'OTHER' }]);
+    await expect(startSaasTrial(site, input)).rejects.toMatchObject({ code: 'SAAS_DOMAIN_UNAVAILABLE' });
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('does not provision a different site from the one requested', async () => {
+    const { site, insert } = fakeSite({}, docs, [{ name: 'CUST-1' }], { site: 'other.erp.konektag.eu' });
+    await expect(startSaasTrial(site, input)).rejects.toThrow();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('records a pending request without assigning a site or starting the clock', async () => {
+    const { site, call, insert } = fakeSite({}, docs, [], { site: null });
+    expect(await startSaasTrial(site, input)).toMatchObject({ created: false, pendingTrial: plan.name, subscription: null });
+    expect(insert).toHaveBeenCalledWith('Customer', expect.objectContaining({
+      alias: 'client-fictif', customer_details: customerReference('KONEKTAG_CG', trialPurchaseId(input.accountId)) }));
+    expect(insert).not.toHaveBeenCalledWith('Subscription', expect.anything());
+    expect(call).not.toHaveBeenCalled();
+    expect(links.create).not.toHaveBeenCalled();
+  });
+  it('resumes with a linked site, creates the trial and calls the existing IT service', async () => {
+    const { site, call, insert } = fakeSite({}, docs, [{ name: 'CUST-1' }]);
+    const result = await startSaasTrial(site, { ...input, companyDetails: undefined });
+    expect(insert).toHaveBeenCalledWith('Subscription', { company: input.company, party_type: 'Customer', party: 'CUST-1',
+      k360_access_mode: 'Trial', plans: [{ plan: plan.name, qty: 1 }] });
+    expect(call).toHaveBeenCalledWith('konektag_360.ticketing.it.create', expect.objectContaining({ subscription: 'SUB-T1' }));
+    expect(result.subscription).toMatchObject({ state: 'trial', end: '2026-12-24', actions: [] });
+    expect(links.create).not.toHaveBeenCalled();
+  });
+  it('reuses the existing subscription and request on repeat', async () => {
+    const { site, insert, call } = fakeSite({}, docs, [{ name: 'CUST-1' }], status());
+    const result = await startSaasTrial(site, input);
+    expect(insert).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalledWith('konektag_360.ticketing.it.create', expect.anything());
     expect(result.created).toBe(false);
-    expect(result.subscription.subscription).toBe('SUB-T1');
+    expect(result.subscription?.subscription).toBe('SUB-T1');
   });
 
   it('refuses a trial to an account that already paid a SaaS contract on this network', async () => {
@@ -116,21 +161,19 @@ describe('starting the trial', () => {
 
   it('reports a Customer whose first contract is not a trial as already used', async () => {
     const paid = { ...trialContract, subscription: 'SUB-P1', mode: 'Prepaid' as const, trial_start: null, trial_end: null };
-    const { site } = fakeSite({
-      'konektag_360.lifecycle.saas.start_trial': () => ({ ...status({ contracts: [paid] }), created: false }),
-    }, docs, [{ name: 'CUST-1' }]);
+    const { site } = fakeSite({}, docs, [{ name: 'CUST-1' }], { contracts: [paid] });
     await expect(startSaasTrial(site, input)).rejects.toMatchObject({ code: 'SAAS_TRIAL_ALREADY_USED' });
   });
 });
 
 describe('Mon abonnement', () => {
   const today = '2026-12-20';
-  it('shows the trial end, the remaining days and "subscribe"', () => {
+  it('shows the trial end, the remaining days and defers payment until expiration', () => {
     expect(subscriptionView(status(), plans, today)).toMatchObject({ state: 'trial', end: '2026-12-24', daysRemaining: 5,
-      offer: { id: plan.name, price: { amount: '25000', currency: 'XAF' } }, actions: [{ action: 'subscribe' }] });
+      offer: { id: plan.name, price: { amount: '25000', currency: 'XAF' } }, actions: [] });
   });
   it('offers "subscribe" after the trial expired', () => {
-    const view = subscriptionView(status({ contracts: [{ ...trialContract, state: 'expired' }] }), plans, '2026-12-30');
+    const view = subscriptionView(status({ environment_request_status: 'Resolved', contracts: [{ ...trialContract, state: 'expired' }] }), plans, '2026-12-30');
     expect(view).toMatchObject({ state: 'trial_expired', daysRemaining: 0, actions: [{ action: 'subscribe' }] });
   });
   it('keeps the trial and announces the paid period scheduled after it, without a second payment', () => {
@@ -180,11 +223,10 @@ describe('Mon environnement', () => {
 describe('paying after the trial', () => {
   const account = '11111111-1111-4111-8111-111111111111';
   const paying = (over: Partial<AccountStatus> = {}) => fakeSite({
-    'konektag_360.lifecycle.saas.account_status': () => status(over),
     'konektag_360.link_pay.saas_quote.total': () => ({ currency: 'XAF', grandTotal: '29750', netUnitRate: '25000',
       taxes: [], taxTemplate: null, itemTaxTemplate: null }),
   }, { ...docs, 'Mode of Payment/Konektag Link Pay': { enabled: 1, accounts: [{ company: 'Réseau Congo', default_account: 'Link Pay - RC' }] } },
-  [{ name: 'CUST-1' }]);
+  [{ name: 'CUST-1' }], status({ environment_request_status: 'Resolved', contracts: [{ ...trialContract, trial_start: '2026-11-01', trial_end: '2026-11-10' }], ...over }));
   const conversion = { accountId: account, purchaseId: '44444444-4444-4444-8444-444444444444', company: 'Réseau Congo',
     subscription: 'SUB-T1', locale: 'fr' as const };
 

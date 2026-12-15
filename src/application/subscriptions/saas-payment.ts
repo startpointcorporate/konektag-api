@@ -358,7 +358,7 @@ export async function completePaidSaasPurchase(deliveryId: string, lease: string
       if (!source.action) await provisionPaidSubscription(site, {
         transactionId: paid.id, operationId: paid.k_operation_id, invoice: invoiceName,
         invoiceCompany: paid.invoice_company, linkId: '', paidAt: date, currency: paid.currency,
-      }, 'Paid', { paymentEntry: entryRef, frozen });
+      }, 'Paid', { paymentEntry: entryRef, frozen, convertsTrial: source.convertsTrial });
 
       // Commit completion before sending email. A mail retry cannot recreate business documents,
       // even if the Subscription has since been renewed against a different invoice.

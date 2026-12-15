@@ -13244,8 +13244,8 @@ paths:
       security: []
       operationId: getPublicSaasCatalog
       summary: Public SaaS offers of a country with price and trial rule
-      description: Anonymous, read-only. Monthly fixed-rate Subscription Plans of the network company. trial is the rule
-        effective today in Frappe (Subscription lifecycle), never a constant of the API or the Web.
+      description: Anonymous, read-only. Monthly fixed-rate Subscription Plans of the network company. trial is a preview of
+        the installed rule (J to J+9 inclusive). The Subscription supplies the actual dates.
       parameters:
         - name: country
           in: query
@@ -13359,7 +13359,7 @@ paths:
                     enum:
                       - SAAS_CATALOG_INVALID
         "422":
-          description: Country not served by its own network.
+          description: Country without a network mapping.
           headers:
             Cache-Control:
               schema:
@@ -17687,6 +17687,14 @@ paths:
                 properties:
                   country: *a190
                   today: *a129
+                  pendingTrial:
+                    anyOf:
+                      - *a128
+                      - type: "null"
+                  pendingDomain:
+                    anyOf:
+                      - *a128
+                      - type: "null"
                   subscriptions:
                     type: array
                     items: &a194
@@ -17800,7 +17808,7 @@ paths:
                         - nextPeriod
                         - actions
                       additionalProperties: false
-                      description: 'Mon abonnement. trial: show trial.end and the "subscribe" action. trial_expired: "subscribe". active: end
+                      description: 'Mon abonnement. trial: show trial.end, wait for expiry. trial_expired: "subscribe" when ready. active: end
                         and "renew". expired: "reactivate". payment_processing: a payment is being applied (or a paid
                         period starts after the trial, see nextPeriod). suspended: no action. No deadline is invented:
                         end is null when Frappe has none.'
@@ -17813,10 +17821,10 @@ paths:
                         state:
                           type: string
                           enum:
+                            - unavailable
                             - preparing
                             - ready
                             - attention
-                            - unavailable
                             - expired
                             - suspended
                         url:
@@ -17859,6 +17867,8 @@ paths:
                 required:
                   - country
                   - today
+                  - pendingTrial
+                  - pendingDomain
                   - subscriptions
                   - environments
                 additionalProperties: false
@@ -17936,7 +17946,7 @@ paths:
         KON-147: action "subscribe" {purchaseId, paymentMethod, locale, action, subscription} pays the trial
         subscription returned by GET /api/account/saas-subscriptions: one Link Pay link at a time per trial (a repeat
         returns the same link while it is payable), same Customer and site; Frappe opens the Prepaid contract after
-        payment (after the trial end when paid during the trial) and reuses the trial site request. Errors:
+        payment (payment available only after expiry) and reuses the trial site request. Errors:
         SUBSCRIPTION_NOT_AVAILABLE (404), SUBSCRIPTION_ALREADY_PAID / SUBSCRIPTION_PAYMENT_PROCESSING (409). action
         "reactivate" is a renewal of an expired paid contract.'
       parameters:
@@ -18142,9 +18152,9 @@ paths:
       operationId: postAccountSubscriptionTrial
       summary: Start the free trial of the first SaaS contract
       description: "No payment, no card, no Link Pay link. Uses the account residence country (its network). Links the account
-        to its Customer server-side, reserves the site, creates the Trial Subscription (dates set by Frappe) and the
-        provisioning request. Idempotent per account and network: a repeat, a double click or a resumed journey returns
-        200 with the same contract, never a second trial or site."
+        to its Customer server-side, waits for operator assignment of the site, then creates the Trial Subscription
+        (dates set by Frappe) and the provisioning request. Idempotent per account and network: a repeat, a double click
+        or a resumed journey returns 200 with the same contract, never a second trial or site."
       requestBody:
         required: true
         content:
@@ -18182,18 +18192,18 @@ paths:
                       additionalProperties: false
                     siteAlias:
                       type: string
-                      pattern: ^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$
+                      pattern: ^(?!.*--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$
                   required:
                     - name
                     - industry
                     - email
                     - address
+                    - siteAlias
                   additionalProperties: false
               required:
                 - purchaseId
                 - planName
                 - locale
-                - companyDetails
               additionalProperties: false
       responses:
         "200":
@@ -18230,6 +18240,31 @@ paths:
           content:
             application/json:
               schema: *a196
+        "202":
+          description: Awaiting site assignment. Repeat without companyDetails to resume.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created:
+                    const: false
+                  pendingTrial: *a128
+                  subscription:
+                    type: "null"
+                  environment:
+                    type: "null"
+                required:
+                  - created
+                  - pendingTrial
+                  - subscription
+                  - environment
+                additionalProperties: false
         "400":
           description: Invalid body.
           headers:
@@ -18269,7 +18304,7 @@ paths:
                     enum:
                       - UNAUTHORIZED
         "409":
-          description: A paid contract already exists for this account (no trial), or Frappe refused the trial.
+          description: Domain unavailable, contract already exists or trial refused.
           headers:
             Cache-Control:
               schema:
@@ -18286,6 +18321,7 @@ paths:
                   error:
                     type: string
                     enum:
+                      - SAAS_DOMAIN_UNAVAILABLE
                       - SAAS_TRIAL_ALREADY_USED
                       - SAAS_TRIAL_UNAVAILABLE
                   subscription: *a194
