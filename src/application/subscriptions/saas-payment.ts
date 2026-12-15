@@ -29,11 +29,34 @@ async function purchaseLock<T>(key: string, operation: (client: PoolClient) => P
   } finally { client.release(); }
 }
 
+const initialPurchaseKey = (accountId: string, purchaseId: string) =>
+  createHash('sha256').update(JSON.stringify([accountId, purchaseId])).digest('hex');
+
+/**
+ * Link already created for this initial purchase, if any. Read-only: lets a repeated
+ * confirmation return the same link without re-quoting ERPNext.
+ */
+export async function existingSaasPurchaseLink(siteKey: string, accountId: string, purchaseId: string) {
+  const { rows: [row] } = await pool.query(
+    "SELECT ci.public_id, ci.status, ci.expiration, l.collection_source FROM konektag.link_pay_network_links l " +
+    "JOIN konektag.checkout_intents ci ON ci.id=l.checkout_intent_id " +
+    "WHERE l.origin_key=$1 AND l.collection_source_type='saas_purchase' AND l.collection_source->>'accountId'=$2",
+    [originKey(siteKey, initialPurchaseKey(accountId, purchaseId)), accountId]);
+  if (!row) return null;
+  return {
+    url: '/pay/l/' + row.public_id,
+    active: row.status === 'ISSUED' && !!row.expiration && new Date(row.expiration).getTime() > Date.now(),
+    fingerprint: (row.collection_source as SaasPurchaseSource)?.confirmedQuote?.fingerprint ?? null,
+  };
+}
+
 export async function beginSaasPayment(site: FrappeSite, input: {
   accountId: string; purchaseId: string; planName: string; company: string;
   companyDetails: CompanyDetails; locale: 'fr' | 'en';
+  /** Quote confirmed by the buyer; the link is only created for this exact ERPNext total. */
+  confirmedQuote?: { version: string; fingerprint: string; grandTotalMinor: number; currency: string };
 }) {
-  const key = createHash('sha256').update(JSON.stringify([input.accountId, input.purchaseId])).digest('hex');
+  const key = initialPurchaseKey(input.accountId, input.purchaseId);
   return purchaseLock('saas-start:' + site.key + ':' + key, async client => {
     const plan = await site.get('Subscription Plan', input.planName);
     const company = await site.get('Company', input.company);
@@ -56,13 +79,18 @@ export async function beginSaasPayment(site: FrappeSite, input: {
       itemCode: plan.item, quantity: 1, unitMinor, billing: input.companyDetails.address,
       contract: { planName: plan.name, customerName: input.companyDetails.name.trim(),
         siteAlias: input.companyDetails.siteAlias?.trim() } });
+    const confirmed = input.confirmedQuote;
+    if (confirmed && (confirmed.currency !== plan.currency || confirmed.grandTotalMinor !== taxQuote.totalMinor))
+      throw new LinkPaySiteError('SAAS_QUOTE_UNAVAILABLE', 409);
     const link = await networkLinkService.create({
       site: site.key, originKey: originKey(site.key, key),
       invoice: { name: 'SAAS-' + key, company: input.company, currency: plan.currency, amountMajor: minorDecimal(taxQuote.totalMinor, plan.currency) },
       terms, description: plan.plan_name || plan.name, expiration: new Date(Date.now() + 7 * 86400_000),
       saasPurchase: { accountId: input.accountId, purchaseId: key, companyDetails, planName: plan.name,
         paymentAccount: accounts[0].default_account, locale: input.locale,
-        itemCode: plan.item, quantity: 1, unitMinor, taxQuote },
+        itemCode: plan.item, quantity: 1, unitMinor, taxQuote,
+        ...(confirmed ? { confirmedQuote: { version: confirmed.version, fingerprint: confirmed.fingerprint,
+          grandTotalMinor: confirmed.grandTotalMinor } } : {}) },
     });
     if (link.status !== 'Active') throw new LinkPaySiteError('SAAS_LINK_NOT_ACTIVE', 409);
     return { url: '/pay/l/' + link.url_slug };

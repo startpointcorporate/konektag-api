@@ -47,6 +47,8 @@ export interface SaasPurchaseSource {
     taxes: Record<string, unknown>[];
     itemTaxTemplate: string | null;
   };
+  /** ERPNext quote the buyer confirmed before the link was created (KON-147). */
+  confirmedQuote?: { version: string; fingerprint: string; grandTotalMinor: number };
 }
 
 

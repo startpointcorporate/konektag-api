@@ -1449,6 +1449,26 @@
     "score": 404
   },
   {
+    "path": "/api/public/saas/catalog",
+    "file": "src/api/routes/public/saas/catalog.ts",
+    "methods": [
+      "GET"
+    ],
+    "pattern": "^/api/public/saas/catalog/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
+    "path": "/api/public/saas/quote",
+    "file": "src/api/routes/public/saas/quote.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/public/saas/quote/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
     "path": "/api/recharge/stripe/confirm",
     "file": "src/api/routes/recharge/stripe/confirm.ts",
     "methods": [
