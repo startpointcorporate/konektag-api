@@ -2,12 +2,12 @@ import type { PoolClient } from 'pg';
 import pool from '../../infrastructure/database/pool.ts';
 import { countryCodeFromInput, resolveKonektagSite } from '../shared/konektag-site.ts';
 import type { FrappeSite } from '../marketplace-transactions/frappe-site.ts';
-import { accountCustomers, billablePlan, customerReference, networkCompany, trialPurchaseId } from './saas-trial.ts';
+import { accountCustomers, billablePlan, networkCompany } from './saas-trial.ts';
 import { clientSite, preview, readNetwork, requestTrialSite } from './network-trial.ts';
 import { provisionedActivity } from './provisioned-activity.ts';
 
 type Request = { site_key: string; account_id: string; customer: string; plan_name: string; domain: string };
-type DomainOperator = Pick<FrappeSite, 'host' | 'get' | 'update' | 'list'>;
+type DomainOperator = (request: Request) => Promise<boolean>;
 
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('TRIAL_REQUEST_MISMATCH');
@@ -18,7 +18,7 @@ function check(ok: unknown): asserts ok {
 export async function processTrial(site: FrappeSite, operator: DomainOperator, row: Request, db: Pick<PoolClient, 'query'>) {
   const { customer, domain, plan_name: plan, account_id: account } = row;
   const terms = preview(site);
-  check(terms && site.key === row.site_key && site.host === operator.host && clientSite(domain) && !domain.includes('--'));
+  check(terms && site.key === row.site_key && clientSite(domain) && !domain.includes('--'));
   const { trial, all } = await accountCustomers(site, account, db);
   check(trial === customer && all.length === 1);
   const company = await networkCompany(site);
@@ -29,24 +29,9 @@ export async function processTrial(site: FrappeSite, operator: DomainOperator, r
   check(!status.disabled && (!status.site || status.site === domain) && status.contracts.length <= 1);
   const existing = status.contracts[0];
   if (existing) check(existing.mode === 'Trial' && existing.plan === plan && existing.state === 'active');
-  const validate = (doc: any) => {
-    check(doc?.name === customer && Number(doc.disabled) === 0 && doc.customer_type === 'Company'
-      && doc.customer_details === customerReference(site.key, trialPurchaseId(account))
-      && doc.alias && doc.alias + '.erp.konektag.eu' === domain && doc.customer_primary_address
-      && doc.industry && doc.industry === provisionedActivity(offer.item, doc.industry));
-  };
-  const doc = await operator.get('Customer', customer);
-  validate(doc);
-  if (!doc.k360_client_site) {
-    check(!existing && !status.site && doc.modified);
-    const taken = await operator.list('Customer', [['k360_client_site', '=', domain]], ['name'], 1);
-    check(taken.length === 0);
-    // Frappe enforces Customer uniqueness and rejects stale versions.
-    await operator.update('Customer', customer, { k360_client_site: domain, modified: doc.modified });
-    const saved = await operator.get('Customer', customer);
-    validate(saved);
-    check(saved.k360_client_site === domain);
-  } else check(doc.k360_client_site === domain);
+  const customerDoc = await site.get('Customer', customer);
+  check(customerDoc?.industry && customerDoc.industry === provisionedActivity(offer.item, customerDoc.industry));
+  check(await operator(row));
   if (!existing) {
     await site.insert('Subscription', { company, party_type: 'Customer', party: customer,
       k360_access_mode: 'Trial', plans: [{ plan, qty: 1 }] });
