@@ -1,9 +1,11 @@
 import type { RouteHandler } from '../../http';
 import { keycloakAdapter } from '../../../infrastructure/adapters/keycloak-adapter.ts';
 import pool from '../../../infrastructure/database/pool.ts';
-import { authService } from '../../../application/services/auth-service.ts';
+import { authService, IdentityEditLockedError } from '../../../application/services/auth-service.ts';
 import { encryptionService } from '../../../infrastructure/adapters/encryption-service.ts';
 import { z } from 'zod';
+
+export const IDENTITY_EDIT_BLOCKED_REASON = 'KYC_REVIEW_OR_VALIDATED' as const;
 
 const IdentityUpdateSchema = z.object({
   firstName: z.string().trim().min(1).max(100).optional(),
@@ -30,6 +32,7 @@ interface UserProfileResponse {
   locale: string | null;
   profileType: string | null;
   identityEditable: boolean;
+  identityEditBlockedReason: typeof IDENTITY_EDIT_BLOCKED_REASON | null;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -59,7 +62,13 @@ export const GET: RouteHandler = async ({ locals }) => {
         u.k_send_history_email,
         u.payment_otp_email,
         u.profile_type,
-        u.encrypted_data
+        u.encrypted_data,
+        u.state,
+        EXISTS (
+          SELECT 1 FROM konektag.kyc_orders k
+          WHERE k.user_id = u.id AND k.deleted_at IS NULL
+            AND k.status IN ('processing', 'pending_review', 'verified')
+        ) AS has_locked_kyc
        FROM konektag.users u
        WHERE u.keycloak_id = $1 AND u.deleted_at IS NULL`,
       [user.keycloak_id],
@@ -78,6 +87,8 @@ export const GET: RouteHandler = async ({ locals }) => {
       console.error('Unable to decrypt user profile data');
     }
     const kc = keycloakUser as any;
+    const identityEditable = !['KYC_PROCESSING', 'KYC_PENDING_REVIEW', 'KYC_VALIDATED'].includes(db.state)
+      && db.has_locked_kyc !== true;
     const response: UserProfileResponse = {
       firstName: kc?.firstName || kc?.attributes?.firstName?.[0] || String(pii.firstName ?? ''),
       lastName: kc?.lastName || kc?.attributes?.lastName?.[0] || String(pii.lastName ?? ''),
@@ -95,7 +106,8 @@ export const GET: RouteHandler = async ({ locals }) => {
       phoneVerified: db.phone_verified === true,
       locale: db.locale ?? null,
       profileType: db.profile_type ?? null,
-      identityEditable: true,
+      identityEditable,
+      identityEditBlockedReason: identityEditable ? null : IDENTITY_EDIT_BLOCKED_REASON,
     };
 
     return json(response);
@@ -124,6 +136,9 @@ export const PUT: RouteHandler = async ({ locals, request }) => {
     await authService.updateUserProfile(user.keycloak_id, parsed.data);
     return json({ message: 'Profile updated successfully' });
   } catch (error) {
+    if (error instanceof IdentityEditLockedError) {
+      return json({ error: error.code, reason: IDENTITY_EDIT_BLOCKED_REASON }, 409);
+    }
     console.error('Error updating profile:', error);
     return json({ error: 'Failed to update profile' }, 500);
   }

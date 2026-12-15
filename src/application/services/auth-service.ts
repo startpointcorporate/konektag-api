@@ -7,6 +7,15 @@ export interface IdentityUpdate {
   lastName?: string;
 }
 
+export class IdentityEditLockedError extends Error {
+  readonly code = 'IDENTITY_EDIT_LOCKED_KYC';
+
+  constructor() {
+    super('Identity changes are locked during KYC review and after validation');
+    this.name = 'IdentityEditLockedError';
+  }
+}
+
 export class AuthService {
   async exchangeCode(code: string, codeVerifier: string, redirectUri: string) {
     return keycloakAdapter.exchangeCode(code, codeVerifier, redirectUri);
@@ -66,7 +75,12 @@ export class AuthService {
       await client.query('BEGIN');
 
       const { rows } = await client.query(
-        `SELECT u.id, u.encrypted_data
+        `SELECT u.id, u.state, u.encrypted_data,
+                EXISTS (
+                  SELECT 1 FROM konektag.kyc_orders k
+                  WHERE k.user_id = u.id AND k.deleted_at IS NULL
+                    AND k.status IN ('processing', 'pending_review', 'verified')
+                ) AS has_locked_kyc
          FROM konektag.users u
          WHERE u.keycloak_id = $1 AND u.deleted_at IS NULL
          FOR UPDATE`,
@@ -74,6 +88,10 @@ export class AuthService {
       );
       const dbUser = rows[0];
       if (!dbUser) throw new Error('USER_NOT_FOUND');
+      if (['KYC_PROCESSING', 'KYC_PENDING_REVIEW', 'KYC_VALIDATED'].includes(dbUser.state)
+        || dbUser.has_locked_kyc === true) {
+        throw new IdentityEditLockedError();
+      }
 
       const identity: IdentityUpdate = {};
       if (profileData.firstName !== undefined) identity.firstName = profileData.firstName.trim();
@@ -85,15 +103,16 @@ export class AuthService {
       }
       const encryptedData = encryptionService.encrypt(JSON.stringify({ ...encryptedProfile, ...identity }));
 
-      // Prepare the PostgreSQL copy before mutating Keycloak so a local encryption
-      // failure cannot leave the two identity stores divergent.
-      await keycloakAdapter.updateUserIdentity(keycloakId, identity);
+      // Keep the PostgreSQL change uncommitted until Keycloak accepts the same
+      // identity. A PostgreSQL failure therefore happens before the external
+      // mutation; a Keycloak failure rolls the local change back.
       await client.query(
         `UPDATE konektag.users
          SET encrypted_data = $1, updated_at = now(), version = version + 1
          WHERE id = $2`,
         [encryptedData, dbUser.id],
       );
+      await keycloakAdapter.updateUserIdentity(keycloakId, identity);
 
       await client.query('COMMIT');
     } catch (error) {

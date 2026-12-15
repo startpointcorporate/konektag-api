@@ -20428,6 +20428,7 @@ paths:
                   - locale
                   - profileType
                   - identityEditable
+                  - identityEditBlockedReason
                 properties:
                   firstName:
                     type: string
@@ -20505,6 +20506,12 @@ paths:
                   identityEditable:
                     type: boolean
                     readOnly: true
+                  identityEditBlockedReason:
+                    anyOf:
+                      - type: string
+                        const: KYC_REVIEW_OR_VALIDATED
+                      - type: "null"
+                    readOnly: true
         "401":
           description: Error or redirect from the migrated handler
           content:
@@ -20538,8 +20545,9 @@ paths:
       summary: PUT /api/auth/me
       tags:
         - auth
-      description: Modifie uniquement firstName et/ou lastName pour la session authentifiée, quel que soit le statut KYC. Les
-        identifiants de connexion et tous les autres champs sont rejetés.
+      description: Modifie uniquement firstName et/ou lastName pour la session authentifiée. Les identifiants de connexion et
+        tous les autres champs sont rejetés. La modification est verrouillée pendant le traitement ou la revue KYC et
+        après validation, car aucun parcours de revalidation de l’identité validée n’existe.
       parameters: []
       responses:
         "200":
@@ -20551,6 +20559,23 @@ paths:
           content:
             application/json:
               schema: &a227 {}
+        "409":
+          description: IDENTITY_EDIT_LOCKED_KYC — modification interdite pendant une revue KYC ou après validation.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - error
+                  - reason
+                properties:
+                  error:
+                    type: string
+                    const: IDENTITY_EDIT_LOCKED_KYC
+                  reason:
+                    type: string
+                    const: KYC_REVIEW_OR_VALIDATED
         "422":
           description: INVALID_IDENTITY_UPDATE — champ absent, inconnu, vide ou trop long.
         "500":
