@@ -2054,13 +2054,16 @@
       "refusal"
     ],
     "assertions": [
+      "A demo receipt targets the visitor after Appointment creation. Provider rejection preserves the booking and reports emailSent=false. A rejected timezone triggers no receipt.",
       "Residence country routed through payment_country_mappings to konektag-<country> and its Frappe site; per-host fake Frappe proves slots, Lead and Appointment come from the same site, and Points K fees shown equal the signed checkout fees; missing rule, missing credentials, wrong timezone, wrong currency and cross-site selection are refused."
     ],
     "constraints": [
       "Fake Frappe over stubbed fetch and mocked PostgreSQL: real sites and SQL are not certified."
     ],
-    "sha256": "11868e1cecdecb04e5172701b95cef1399148d647ee6b124934340a9aa5ab61a",
+    "sha256": "2d7494d1e1ed97565106fe98cdf62ad045ec5f2d4b949def9ec979278194ec0f",
     "tests": [
+      "Demander un rendez-vous acknowledges a demo only after booking, even if email delivery fails (true)",
+      "Demander un rendez-vous acknowledges a demo only after booking, even if email delivery fails (false)",
       "Demander un rendez-vous shows the slots of the routed site and books the Appointment on that same site (BE -> EUROPE)",
       "Demander un rendez-vous routes CG and LB residents to their own site and timezone",
       "Demander un rendez-vous never reads ERPNEXT_<COUNTRY>_URL and fails explicitly when the site has no credentials",

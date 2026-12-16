@@ -1,7 +1,7 @@
 import { emailService } from '../services/resend-service.ts';
 import { createMeetingIcs } from './meeting-ics.ts';
 
-type Info={id:string;date:string;time:string;timezone:string;firstName:string;email:string;locale:string};
+type Info={id:string;siteKey:string;demo:boolean;date:string;time:string;timezone:string;firstName:string;email:string;locale:string};
 const escapeHtml=(s:string)=>s.replace(/[&<>"']/g,ch=>({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
 }[ch]||ch));
@@ -9,7 +9,9 @@ const escapeHtml=(s:string)=>s.replace(/[&<>"']/g,ch=>({
 export async function sendMeetingReceipt(info:Info,ics?:string):Promise<boolean>{
   if(!info.email)return false;
   const french=info.locale==='fr';
-  const title=french?'Votre demande de rendez-vous a bien été reçue':'Your meeting request has been received';
+  const title=info.demo
+    ? (french?'Nous avons reçu votre demande de démonstration':'We received your demo request')
+    : (french?'Votre demande de rendez-vous a bien été reçue':'Your meeting request has been received');
   const status=french?
     "Le créneau est réservé pour votre demande, mais le rendez-vous n'est pas encore confirmé.":
     'This time has been reserved for your request, but the meeting is not confirmed yet.';
@@ -33,7 +35,7 @@ export async function sendMeetingReceipt(info:Info,ics?:string):Promise<boolean>
     to:info.email,
     subject:'Konektag — '+title,
     html,
-    idempotencyKey:'meeting-receipt/'+info.id,
+    idempotencyKey:'meeting-receipt/'+info.siteKey+'/'+info.id,
     attachments:[{
       filename:'konektag-demande-rendez-vous.ics',
       content:Buffer.from(ics??createMeetingIcs(info.id,info.date,info.time,info.timezone),'utf8').toString('base64'),

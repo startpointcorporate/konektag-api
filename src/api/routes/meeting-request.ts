@@ -84,7 +84,7 @@ export const POST:RouteHandler=async ({request})=>{
     if(value.email){
       try{
         emailSent=await sendMeetingReceipt({
-          id:appointment.name,date:value.date,time:value.time,timezone:route.timezone,
+          id:appointment.name,siteKey:route.site,demo:value.reason==='demo',date:value.date,time:value.time,timezone:route.timezone,
           firstName:value.firstName,email:value.email,locale:value.locale
         },ics);
         if(!emailSent)console.error('[meeting-request] Receipt email not accepted',appointment.name);
