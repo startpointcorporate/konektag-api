@@ -15,15 +15,21 @@ BENCH = [*KUBECTL, "-n", "konektag-common", "exec", "-i", "deploy/konektag-erpne
 DOMAIN_SCRIPT = Path(__file__).with_name("saas_trial_domain.py").read_text(encoding="utf-8")
 
 
-def confirm(key, message, ready=False):
+def confirm(key, message, ready=False, window=False):
     data = json.loads(message)
+    if window and not re.fullmatch(r"[a-zA-Z0-9_-]{1,140}", data.pop("ticket")):
+        raise ValueError("Invalid ticket")
     validate_request(key, data)
     # Only the locally reviewed script is executable. API output is always JSON on stdin.
     command = [*BENCH, DOMAIN_SCRIPT, key]
-    if ready:
+    if window:
+        command.append("WINDOW")
+    elif ready:
         command.append("READY")
     result = subprocess.run(command, input=message, text=True,
                             capture_output=True, timeout=40, check=True)
+    if window:
+        return result.stdout.strip() if result.stdout.strip() in ("UPDATED", "ALIGNED") else False
     if ready:
         proof = result.stdout.strip()
         return proof if re.fullmatch("[a-f0-9]{64}", proof) else False
@@ -41,11 +47,11 @@ def run(key):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
         try:
             while line := worker.stdout.readline(4097):
-                if len(line) > 4096 or not line.startswith(("DOMAIN ", "READY ")):
+                if len(line) > 4096 or not line.startswith(("DOMAIN ", "READY ", "WINDOW ")):
                     raise ValueError("Unexpected job output")
                 try:
                     mode, message = line.split(" ", 1)
-                    accepted = confirm(key, message, mode == "READY")
+                    accepted = confirm(key, message, mode == "READY", mode == "WINDOW")
                 except (ValueError, KeyError, TypeError, subprocess.SubprocessError):
                     accepted = False
                 reply = accepted if isinstance(accepted, str) else ("CONFIRMED" if accepted else "REJECTED")

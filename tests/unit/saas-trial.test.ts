@@ -199,7 +199,7 @@ describe('SaaS trial job', () => {
     db.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('FOR UPDATE OF r')
       ? [{ ...row, it_request: 'MR-1', locale: 'en', correlation_id: 'id' }] : [] }));
     const verify = vi.fn(async () => state === 'no admin' ? 'REJECTED' : 'a'.repeat(64));
-    expect(await queueNextReady(site, verify)).toBe(expected);
+    expect(await queueNextReady(site, verify, async () => 'ALIGNED')).toBe(expected);
     const events = db.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO konektag.outbox_events'));
     expect(events).toHaveLength(expected === 'queued' ? 1 : 0);
     if (expected === 'queued') {
@@ -209,6 +209,20 @@ describe('SaaS trial job', () => {
     }
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET next_attempt_at=CASE'),
       [row.site_key, row.account_id, expected === 'queued' || expected === 'ended']);
+  });
+
+  it('rechecks a delayed trial after the operator updates its dates before notifying', async () => {
+    const { site } = setup(status({ environment_request_status: 'Resolved' }));
+    vi.setSystemTime(new Date('2026-12-17T12:00Z'));
+    db.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('FOR UPDATE OF r')
+      ? [{ ...row, it_request: 'MR-1', locale: 'fr', correlation_id: null }] : [] }));
+    const verify = vi.fn();
+    const align = vi.fn(async () => 'UPDATED');
+    expect(await queueNextReady(site, verify, align)).toBe('waiting');
+    expect(align).toHaveBeenCalledWith({ ...row, ticket: 'MR-1' });
+    expect(verify).not.toHaveBeenCalled();
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET next_attempt_at=CASE'),
+      [row.site_key, row.account_id, false]);
   });
 
   it('locks a pending request, checks routing and records the ticket', async () => {
