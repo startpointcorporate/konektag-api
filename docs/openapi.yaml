@@ -27396,6 +27396,9 @@ paths:
                     - yo
                     - zh
                     - hi
+                city:
+                  type: string
+                  maxLength: 100
                 acceptedTerms:
                   type: boolean
                   const: true

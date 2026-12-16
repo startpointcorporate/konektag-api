@@ -21,8 +21,8 @@ const legalDocuments = ['terms', 'privacy'].map(type => ({ id: type, type, count
   hash: 'a'.repeat(64), url: `https://example.invalid/${type}` }));
 const input = { firstName: 'Ada', lastName: 'Test', email: 'ada@example.invalid', username: 'ada.test', password: 'local-test-password',
   locale: 'fr', acceptedTerms: true, legalCountry: 'FR', legalDocuments };
-function c() { return createContext(new Request('https://api.invalid/api/onboarding/register', {
-  method: 'POST', headers: { 'X-Idempotency-Key': 'register-1' }, body: JSON.stringify(input),
+function c(city?: string) { return createContext(new Request('https://api.invalid/api/onboarding/register', {
+  method: 'POST', headers: { 'X-Idempotency-Key': 'register-1' }, body: JSON.stringify({ ...input, city }),
 })); }
 beforeEach(() => {
   vi.resetAllMocks(); m.checkOtpVerification.mockResolvedValue(true); m.findByKey.mockResolvedValue(null);
@@ -59,4 +59,15 @@ it('compensates the Keycloak account when inserting the local user fails', async
 it('does not insert a local user when Keycloak creation fails', async () => {
   m.createUser.mockRejectedValue(new Error('Keycloak offline')); const response = await POST(c());
   expect(await response.json()).toEqual({ error: 'SERVER_ERROR' }); expect(m.insertUser).not.toHaveBeenCalled(); expect(m.outbox).not.toHaveBeenCalled(); expect(m.consumeOtpVerification).not.toHaveBeenCalled();
+});
+
+it('persists a freely entered city without adding it to the registration event', async () => {
+  expect((await POST(c('  Ville libre  '))).status).toBe(201);
+  expect(m.query).toHaveBeenCalledWith(expect.stringContaining('city = $5'),
+    ['FR', 'approved-1', 'approved-1', 'user-1', 'Ville libre']);
+  expect(JSON.stringify(m.outbox.mock.calls)).not.toContain('Ville libre');
+});
+it('rejects a city exceeding the account field limit before creating a user', async () => {
+  expect((await POST(c('a'.repeat(101)))).status).toBe(422);
+  expect(m.createUser).not.toHaveBeenCalled();
 });
