@@ -30,15 +30,15 @@ export function documentAuthMe(paths) {
       locale: nullableString(),
       profileType: { ...nullableString(), readOnly: true },
       legalCountry: nullableString(),
-      identityEditBlockedReason: { enum: [null,'KYC_REVIEW_OR_VALIDATED'] },
-      identityLockDetail: { enum: [null, 'KYC_IN_REVIEW', 'KYC_REVALIDATION_REQUIRED'] },
+      identityEditBlockedReason: { type: 'null' },
+      identityLockDetail: { type: 'null' },
       identityEditable: { type: 'boolean', readOnly: true },
     },
   };
   route.get.description = 'Retourne le profil de la session authentifiée et la capacité serveur de modifier son identité.';
   route.get.responses['200'] = { description: 'Profil courant.', content: { 'application/json': { schema: profile } } };
 
-  route.put.description = 'Modification partielle du compte connecté. Envoyer requestEmailCode seul puis confirmer la nouvelle adresse avec emailCode et currentPassword. Le code expire après cinq minutes. Le login et le mot de passe ne sont pas modifiables. Le pays légal nécessite une nouvelle acceptation des deux documents actifs. Le verrou KYC concerne firstName, lastName et birthDate.';
+  route.put.description = 'Modification partielle du compte connecté. Envoyer requestEmailCode seul puis confirmer la nouvelle adresse avec emailCode et currentPassword. Le code expire après cinq minutes. Le login et le mot de passe ne sont pas modifiables. Le pays légal nécessite une nouvelle acceptation des deux documents actifs. firstName, lastName et birthDate restent corrigeables quel que soit le statut KYC ; les décisions KYC historiques restent intactes et la correction est auditée.';
   const email = { type: 'string', format: 'email', maxLength: 255 };
   const update = {
     type: 'object', additionalProperties: false, minProperties: 1,
@@ -67,9 +67,9 @@ export function documentAuthMe(paths) {
   ] } } } };
   for (const [status, description] of Object.entries({
     200:'Profil mis à jour.',202:'EMAIL_CODE_SENT',400:'INVALID_JSON',403:'CURRENT_PASSWORD_INVALID',
-    409:'IDENTITY_EDIT_LOCKED_KYC (KYC_REVIEW_OR_VALIDATED) — KYC_IN_REVIEW, KYC_REVALIDATION_REQUIRED, IDENTITY_CONFLICT ou LEGAL_DOCUMENTS_CHANGED',
+    409:'IDENTITY_CONFLICT ou LEGAL_DOCUMENTS_CHANGED',
     422:'INVALID_IDENTITY_UPDATE, INVALID_EMAIL_CODE ou EMAIL_VERIFICATION_REQUIRED',
     429:'EMAIL_CODE_RATE_LIMITED',503:'Indisponibilité du fournisseur ou PROFILE_RECONCILIATION_REQUIRED',
   })) route.put.responses[status] = { description };
-  paths['/api/account/update-profile'].post.responses['409'] = {description:'Même verrou KYC que PUT /api/auth/me.'};
+  delete paths['/api/account/update-profile'].post.responses['409'];
 }

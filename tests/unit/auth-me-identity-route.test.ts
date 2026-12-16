@@ -77,18 +77,10 @@ it.each([{username:'other'}, {newPassword:'invalid'}, {role:'admin'}, {emailVeri
   expect(m.updateUserProfile).not.toHaveBeenCalled();
 });
 
-it('reads the original encrypted phone and exposes the lock on completed accounts with verified proof', async () => {
+it('reads the original encrypted phone and keeps identity editable on completed accounts with verified proof', async () => {
   m.query.mockResolvedValueOnce({rows:[{state:'COMPLETED',verified:true,legal_country:'CG',encrypted_data:Buffer.from('x')}]});
   m.decrypt.mockReturnValueOnce(JSON.stringify({phone:'+2420000000', password:'never', emailCode:'never'}));
   const result = await (await GET(context('GET'))).json();
-  expect(result).toMatchObject({phoneNumber:'+2420000000',legalCountry:'CG',identityEditable:false,identityEditBlockedReason:'KYC_REVIEW_OR_VALIDATED',identityLockDetail:'KYC_REVALIDATION_REQUIRED'});
+  expect(result).toMatchObject({phoneNumber:'+2420000000',legalCountry:'CG',identityEditable:true,identityEditBlockedReason:null,identityLockDetail:null});
   expect(JSON.stringify(result)).not.toContain('never');
-});
-
-it('returns the stable KYC lock error', async () => {
-  const {ProfileError} = await import('../../src/application/services/profile-contract.ts');
-  m.updateUserProfile.mockRejectedValueOnce(new ProfileError(409,'IDENTITY_EDIT_LOCKED_KYC'));
-  const response = await PUT(context('PUT', {firstName:'Ada'}));
-  expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({error:'IDENTITY_EDIT_LOCKED_KYC',reason:'KYC_REVIEW_OR_VALIDATED'});
 });

@@ -17723,8 +17723,6 @@ paths:
           content:
             application/json:
               schema: *a190
-        "409":
-          description: Même verrou KYC que PUT /api/auth/me.
         "422":
           description: Error or redirect from the migrated handler
           content:
@@ -20481,14 +20479,9 @@ paths:
                       - type: string
                       - type: "null"
                   identityEditBlockedReason:
-                    enum:
-                      - null
-                      - KYC_REVIEW_OR_VALIDATED
+                    type: "null"
                   identityLockDetail:
-                    enum:
-                      - null
-                      - KYC_IN_REVIEW
-                      - KYC_REVALIDATION_REQUIRED
+                    type: "null"
                   identityEditable:
                     type: boolean
                     readOnly: true
@@ -20527,8 +20520,9 @@ paths:
         - auth
       description: Modification partielle du compte connecté. Envoyer requestEmailCode seul puis confirmer la nouvelle adresse
         avec emailCode et currentPassword. Le code expire après cinq minutes. Le login et le mot de passe ne sont pas
-        modifiables. Le pays légal nécessite une nouvelle acceptation des deux documents actifs. Le verrou KYC concerne
-        firstName, lastName et birthDate.
+        modifiables. Le pays légal nécessite une nouvelle acceptation des deux documents actifs. firstName, lastName et
+        birthDate restent corrigeables quel que soit le statut KYC ; les décisions KYC historiques restent intactes et
+        la correction est auditée.
       parameters: []
       responses:
         "200":
@@ -20545,8 +20539,7 @@ paths:
         "403":
           description: CURRENT_PASSWORD_INVALID
         "409":
-          description: IDENTITY_EDIT_LOCKED_KYC (KYC_REVIEW_OR_VALIDATED) — KYC_IN_REVIEW, KYC_REVALIDATION_REQUIRED,
-            IDENTITY_CONFLICT ou LEGAL_DOCUMENTS_CHANGED
+          description: IDENTITY_CONFLICT ou LEGAL_DOCUMENTS_CHANGED
         "422":
           description: INVALID_IDENTITY_UPDATE, INVALID_EMAIL_CODE ou EMAIL_VERIFICATION_REQUIRED
         "429":
@@ -20570,7 +20563,6 @@ paths:
       x-error-codes:
         - INVALID_JSON
         - INVALID_IDENTITY_UPDATE
-        - IDENTITY_EDIT_LOCKED_KYC
         - Failed to update profile
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       requestBody:

@@ -24,13 +24,13 @@ GET et PUT désignent `/api/auth/me`. PUT est partiel et refuse les autres clés
 | Pays légal | GET legalCountry | GET /api/legal-documents avec country et locale. PUT legalCountry, acceptedTerms vrai et legalDocuments. Nouvelle acceptation, vérification des versions et empreintes, conservation des instantanés serveur sans réécriture des anciens consentements. |
 | Langue | GET locale | PUT locale parmi les langues de l’inscription. |
 | Code et acceptation | Aucun code ni secret dans GET | Le code est à usage unique. Les preuves historiques ne sont jamais éditables. |
-| Autres champs historiques | GET displayName, birthDate, address, city, country, kSendHistoryEmail, paymentOtpEmail | PUT conserve les champs facultatifs et null. Date ISO sous verrou KYC. La résidence country reste distincte du pays légal. Une adresse secondaire nouvelle requiert aussi la preuve de contrôle du courriel. |
+| Autres champs historiques | GET displayName, birthDate, address, city, country, kSendHistoryEmail, paymentOtpEmail | PUT conserve les champs facultatifs et null. Date ISO corrigeable quel que soit le statut KYC. La résidence country reste distincte du pays légal. Une adresse secondaire nouvelle requiert aussi la preuve de contrôle du courriel. |
 
 ## Preuve d’identité
 
-Avant dépôt et après refus sans validation antérieure, modification autorisée. Pendant le traitement ou la revue, prénom, nom et date de naissance sont protégés. Après validation, y compris si le compte est COMPLETED avec preuve approuvée, ces champs restent protégés. Les autres corrections restent disponibles. GET expose identityEditable, identityEditBlockedReason et identityLockDetail. PUT renvoie 409 IDENTITY_EDIT_LOCKED_KYC si nécessaire.
+Le prénom, le nom et la date de naissance restent corrigeables pendant le traitement, la revue et après validation. Les ordres et décisions KYC existants ne sont ni modifiés ni supprimés : chaque correction effective ajoute dans `audit_logs` un événement `KYC_IDENTITY_CORRECTED` qui contient uniquement les noms de champs modifiés, l’état du compte et les identifiants/statuts des ordres KYC historiques, sans recopier de donnée personnelle. GET conserve les champs de capacité pour compatibilité avec les appelants : `identityEditable` vaut toujours `true`, `identityEditBlockedReason` et `identityLockDetail` valent `null`.
 
-Le renvoi existant exige un dossier refusé. Un nouveau dépôt seul ne retire pas les droits de l’ancienne preuve. Pour une identité déjà validée, il reste à décider si la correction doit suspendre immédiatement la validation et imposer un nouveau dépôt ou nécessiter une réouverture préalable par un réviseur. Aucune approbation n’est supprimée implicitement.
+Le renvoi existant exige toujours un dossier refusé. Une correction de profil ne change donc ni l’état du compte ni le statut d’un ordre KYC : une approbation antérieure reste une décision historique explicite, rattachée aux pièces contrôlées à cette date, et l’événement de correction matérialise l’écart ultérieur. Aucun nouveau parcours de revalidation ni aucune suppression implicite d’approbation n’est introduit.
 
 ## Écritures
 
