@@ -145,6 +145,10 @@ export function frappeSite(key: string, env: NodeJS.ProcessEnv = process.env, fe
     update: (doctype, name, doc) => run('PUT', resource(doctype) + '/' + encodeURIComponent(name), doc),
     call: async (method, args) => {
       if (!METHOD.test(method)) throw new FrappeSiteError('SITE_NOT_CONFIGURED');
+      if (method === 'konektag_360.ticketing.it.list_requests' || method === 'konektag_360.ticketing.it.detail') {
+        const query = method.endsWith('.detail') ? '?name=' + encodeURIComponent(String(args.name)) : '';
+        return run('GET', '/api/method/' + method + query);
+      }
       return run('POST', '/api/method/' + method, args);
     },
   };

@@ -37,6 +37,8 @@ export interface SaasPurchaseSource {
   action?: 'renew' | 'option';
   subscription?: string;
   periodEnd?: string;
+  /** Trial Subscription this first payment converts (KON-147); same Customer and site. */
+  convertsTrial?: string;
   itemCode?: string;
   quantity?: number;
   unitMinor?: number;
@@ -231,6 +233,11 @@ export const networkLinkService = {
         if (!source.subscription || !source.periodEnd || !source.customer)
           throw new LinkPaySiteError('SAAS_RENEWAL_CONTEXT_INVALID', 409);
         contract = { planName: source.planName, subscription: source.subscription, periodEnd: source.periodEnd };
+      } else if (source.convertsTrial) {
+        // The trial already owns its Customer and site. Re-quote that Customer directly;
+        // companyDetails are intentionally absent so payment cannot create another one.
+        if (!source.customer)
+          throw new LinkPaySiteError('SAAS_CUSTOMER_CONTEXT_INVALID', 409);
       } else if (!source.action) {
         if (!source.companyDetails) throw new LinkPaySiteError('SAAS_CUSTOMER_CONTEXT_INVALID', 409);
         const activity = source.companyDetails.industry;

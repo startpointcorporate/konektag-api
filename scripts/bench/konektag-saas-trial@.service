@@ -1,0 +1,10 @@
+[Unit]
+Description=Traiter les demandes d’essai Konektag du réseau %i
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/home/deploy/saas-trial-automation
+ExecStart=/usr/bin/python3 -B saas_trial_queue.py --network %i
+TimeoutStartSec=15min
+UMask=0077

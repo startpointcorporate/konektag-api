@@ -32,7 +32,7 @@ export async function provisionPaidSubscription(
   site: FrappeSite,
   event: PaidInvoice,
   beneficiaryState: string,
-  settledEntry?: { paymentEntry: string; frozen?: FrozenInvoice },
+  settledEntry?: { paymentEntry: string; frozen?: FrozenInvoice; convertsTrial?: string },
 ) {
   const invoice = await site.get('Sales Invoice', event.invoice);
   if (!/^KONEKTAG-SAAS-[a-f0-9]{64}$/.test(invoice?.po_no ?? '')) return;
@@ -62,7 +62,9 @@ export async function provisionPaidSubscription(
     invoiceName: invoice.name, planName, operationId: event.operationId, frozen: settledEntry?.frozen,
     linkId: settledEntry ? undefined : event.linkId,
   });
-  if (access.state !== 'active') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
+  // Conversion reuses the already provisioned environment.
+  if (access.state !== 'active' && access.state !== 'scheduled') throw new Error('SAAS_PREPAID_RIGHT_NOT_ACTIVE');
+  if (settledEntry?.convertsTrial) return;
   const request = await site.call('konektag_360.lifecycle.saas.request_it', {
     invoice_name: invoice.name, subscription_name: access.subscription,
   });
