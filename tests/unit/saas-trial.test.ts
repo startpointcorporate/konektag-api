@@ -328,6 +328,20 @@ describe('Mon abonnement', () => {
 });
 
 describe('Mon environnement', () => {
+  it('only exposes the URL of the provisioned site belonging to this subscription', () => {
+    const ready = status({ environment_request_status: 'Resolved' });
+    const url = (over: Partial<AccountStatus>) =>
+      subscriptionView({ ...ready, ...over }, plans, '2026-12-16').siteUrl;
+    expect(url({})).toBe('https://client-fictif.erp.konektag.eu/');
+    expect(url({ environment_request_status: 'Closed', site: 'second.erp.konektag.eu' }))
+      .toBe('https://second.erp.konektag.eu/');
+    expect(url({ environment_request_status: 'Open' })).toBeNull();
+    expect(url({ environment_request_status: 'On Hold' })).toBeNull();
+    expect(url({ site: 'europe.erp.konektag.eu' })).toBeNull();
+    expect(url({ disabled: true })).toBeNull();
+    expect(url({ contracts: [{ ...trialContract, state: 'expired' }] })).toBeNull();
+  });
+
   it('has no block without a site and no access while provisioning', () => {
     expect(environmentView(status({ site: null }), 'a@example.test')).toBeNull();
     expect(environmentView(status(), 'a@example.test')).toMatchObject({ state: 'preparing', url: null, connect: null });
