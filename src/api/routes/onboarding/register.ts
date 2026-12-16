@@ -14,6 +14,7 @@ const RegisterSchema = z.object({
   phone: z.string().optional().default(''),
   password: z.string().min(8).max(128),
   locale: z.enum(['fr','en','ar','pt','es','sw','ha','yo','zh','hi']),
+  city: z.string().trim().max(100).optional(),
   acceptedTerms: z.literal(true),
   legalCountry: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/),
   legalDocuments: z.array(z.object({
