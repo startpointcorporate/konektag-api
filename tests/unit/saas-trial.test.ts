@@ -16,7 +16,7 @@ import {
   customerReference, environmentView, ownedTrial, saasAccountOverview, saasTrialCatalog, startSaasTrial, subscriptionView, trialPurchaseId,
   type AccountStatus,
 } from '../../src/application/subscriptions/saas-trial.ts';
-import { processTrial, runNext } from '../../src/application/subscriptions/trial-worker.ts';
+import { processTrial, queueNextReady, runNext } from '../../src/application/subscriptions/trial-worker.ts';
 import { beginTrialConversion } from '../../src/application/subscriptions/saas-payment.ts';
 
 const plan = { name: 'Restaurant mensuel', plan_name: 'Restaurant', item: 'REST-SOCLE', currency: 'XAF', cost: 25000,
@@ -186,6 +186,30 @@ describe('SaaS trial job', () => {
     const operator = vi.fn(async (_row: typeof row) => true);
     return { ...network, operator, run: () => processTrial(network.site, operator, row, db) };
   }
+
+  it.each([
+    ['Open', 'waiting'], ['On Hold', 'waiting'], ['Resolved', 'queued'], ['Closed', 'queued'],
+    ['expired', 'ended'], ['wrong domain', 'failed'], ['no admin', 'failed'],
+  ])('checks provisioning before notifying (%s)', async (state, expected) => {
+    const { site } = setup(status({
+      environment_request_status: ['Open', 'On Hold', 'Closed'].includes(state) ? state : 'Resolved',
+      site: state === 'wrong domain' ? 'other.erp.konektag.eu' : status().site,
+      contracts: state === 'expired' ? [{ ...trialContract, trial_start: '2026-11-22', trial_end: '2026-12-01' }] : [trialContract],
+    }));
+    db.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('FOR UPDATE OF r')
+      ? [{ ...row, it_request: 'MR-1', locale: 'en', correlation_id: 'id' }] : [] }));
+    const verify = vi.fn(async () => state === 'no admin' ? 'REJECTED' : 'a'.repeat(64));
+    expect(await queueNextReady(site, verify)).toBe(expected);
+    const events = db.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO konektag.outbox_events'));
+    expect(events).toHaveLength(expected === 'queued' ? 1 : 0);
+    if (expected === 'queued') {
+      expect(verify).toHaveBeenCalledWith(row);
+      expect(events[0][1]).toEqual(['id', 'User', row.account_id, 'SaasTrialReady', 1,
+        JSON.stringify({ siteKey: row.site_key, locale: 'en', proof: 'a'.repeat(64) })]);
+    }
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET next_attempt_at=CASE'),
+      [row.site_key, row.account_id, expected === 'queued' || expected === 'ended']);
+  });
 
   it('locks a pending request, checks routing and records the ticket', async () => {
     const { site, operator } = setup();

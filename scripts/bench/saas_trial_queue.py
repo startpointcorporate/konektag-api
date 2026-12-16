@@ -1,6 +1,7 @@
 """Run from the operator host. No Kubernetes or Administrator credentials enter the API."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,12 +15,18 @@ BENCH = [*KUBECTL, "-n", "konektag-common", "exec", "-i", "deploy/konektag-erpne
 DOMAIN_SCRIPT = Path(__file__).with_name("saas_trial_domain.py").read_text(encoding="utf-8")
 
 
-def confirm(key, message):
+def confirm(key, message, ready=False):
     data = json.loads(message)
     validate_request(key, data)
     # Only the locally reviewed script is executable. API output is always JSON on stdin.
-    result = subprocess.run([*BENCH, DOMAIN_SCRIPT, key], input=message, text=True,
+    command = [*BENCH, DOMAIN_SCRIPT, key]
+    if ready:
+        command.append("READY")
+    result = subprocess.run(command, input=message, text=True,
                             capture_output=True, timeout=40, check=True)
+    if ready:
+        proof = result.stdout.strip()
+        return proof if re.fullmatch("[a-f0-9]{64}", proof) else False
     return result.stdout.strip() == "DOMAIN_CONFIRMED"
 
 
@@ -34,13 +41,15 @@ def run(key):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
         try:
             while line := worker.stdout.readline(4097):
-                if len(line) > 4096 or not line.startswith("DOMAIN "):
+                if len(line) > 4096 or not line.startswith(("DOMAIN ", "READY ")):
                     raise ValueError("Unexpected job output")
                 try:
-                    accepted = confirm(key, line[7:])
+                    mode, message = line.split(" ", 1)
+                    accepted = confirm(key, message, mode == "READY")
                 except (ValueError, KeyError, TypeError, subprocess.SubprocessError):
                     accepted = False
-                worker.stdin.write("CONFIRMED\n" if accepted else "REJECTED\n")
+                reply = accepted if isinstance(accepted, str) else ("CONFIRMED" if accepted else "REJECTED")
+                worker.stdin.write(reply + "\n")
                 worker.stdin.flush()
             return worker.wait(timeout=10)
         finally:
