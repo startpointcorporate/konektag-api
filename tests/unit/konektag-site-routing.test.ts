@@ -255,6 +255,24 @@ describe('Présenter mon projet', () => {
 });
 
 describe('Demander un rendez-vous', () => {
+  it.each([true, false])('acknowledges a demo only after booking, even if email delivery fails (%s)', async accepted => {
+    m.sendMeetingReceipt.mockImplementationOnce(async () => {
+      expect(table('europe.erp.konektag.eu', 'Appointment')).toHaveLength(1);
+      return accepted;
+    });
+    const response = await meetingRequest(post('/api/meeting-request', {
+      country: 'FR', firstName: 'Ada', lastName: 'Test', company: 'Ada SARL', email: 'ada@example.invalid', whatsapp: '+33600000000',
+      reason: 'demo', details: '', platform: 'meet', date: tomorrow(), time: '09:00', timezone: 'Europe/Paris', locale: 'fr',
+    }));
+    expect(response.status).toBe(201);
+    const result = await response.json();
+    expect(result).toMatchObject({ ok: true, emailSent: accepted });
+    expect(m.sendMeetingReceipt).toHaveBeenCalledTimes(1);
+    expect(m.sendMeetingReceipt).toHaveBeenCalledWith(expect.objectContaining({
+      id: result.id, demo: true, siteKey: 'EUROPE', email: 'ada@example.invalid', locale: 'fr',
+    }), expect.stringContaining('STATUS:TENTATIVE'));
+  });
+
   it('shows the slots of the routed site and books the Appointment on that same site (BE -> EUROPE)', async () => {
     const date = tomorrow();
     const slotsResponse = await meetingSlots(createContext(new Request(`https://api.konektag.eu/api/meeting-slots?date=${date}&country=BE`)));
@@ -306,6 +324,7 @@ describe('Demander un rendez-vous', () => {
       reason: 'other', details: '', platform: 'meet', date: tomorrow(), time: '09:00', timezone: 'Africa/Brazzaville', locale: 'fr',
     }));
     expect(response.status).toBe(400);
+    expect(m.sendMeetingReceipt).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
 });

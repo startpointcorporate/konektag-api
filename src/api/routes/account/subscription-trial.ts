@@ -48,7 +48,7 @@ export const POST: RouteHandler = async ({ locals, request }) => {
     const company = await networkCompany(site);
     const result = await startSaasTrial(site, {
       accountId: account, email: email ?? null,
-      planName: data.planName, company, operationId: data.purchaseId, timeZone: route.timezone,
+      planName: data.planName, locale: data.locale, company, operationId: data.purchaseId, timeZone: route.timezone,
       companyDetails: data.companyDetails && { ...data.companyDetails,
         address: { ...data.companyDetails.address, country: billingCountryNames[route.paymentCountry] } },
     });

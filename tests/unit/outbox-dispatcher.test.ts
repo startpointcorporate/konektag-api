@@ -23,9 +23,10 @@ vi.mock('../../src/infrastructure/adapters/mautic-adapter.ts', () => ({
   mauticAdapter: { markAuditRequestedByEmail: mockAuditTag },
 }));
 
+const mockSendReceipt = vi.fn();
 const mockSendTemplate = vi.fn();
 vi.mock('../../src/application/services/resend-service.ts', () => ({
-  emailService: { sendTemplate: mockSendTemplate },
+  emailService: { send: mockSendReceipt, sendTemplate: mockSendTemplate },
 }));
 
 const mockDecrypt = vi.fn();
@@ -98,6 +99,9 @@ function routeQueries() {
     if (text.includes('SELECT id, keycloak_id FROM konektag.users')) {
       const user = existingUsers[params[0]];
       return { rows: user ? [user] : [] };
+    }
+    if (text.includes('SELECT plan_name, domain FROM konektag.saas_trial_requests')) {
+      return { rows: [{ plan_name: 'Fleet <Test>', domain: 'trial.example.test' }] };
     }
     if (text.includes('SELECT encrypted_data FROM konektag.users')) {
       return { rows: [{ encrypted_data: Buffer.from('enc') }] };
@@ -803,6 +807,38 @@ describe('A03 Digital Audit — existing outbox retry', () => {
     pendingEvents = [auditEvent({ payload: { email: null } })];
     await processPending();
     expect(mockAuditTag).not.toHaveBeenCalled();
+    expect(callsMatching('INSERT INTO konektag.outbox_dead_letters')).toHaveLength(1);
+  });
+});
+
+describe('Trial site acknowledgement', () => {
+  it.each(['fr','en'])('retries the same receipt in %s without resubmitting the trial', async locale => {
+    mockDecrypt.mockReturnValue(JSON.stringify({email: 'owner@example.test'}));
+    mockSendReceipt.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const event = userEvent('SaasTrialRequested', { payload: { siteKey: 'EUROPE', locale } });
+    pendingEvents = [event];
+    await processPending();
+    expect(callsMatching('next_retry_at')).toHaveLength(1);
+    pendingEvents = [{ ...event, attempts: 1 }];
+    await processPending();
+    expect(mockSendReceipt).toHaveBeenCalledTimes(2);
+    const [mail] = mockSendReceipt.mock.calls[0];
+    expect(mockSendReceipt.mock.calls[1][0]).toEqual(mail);
+    expect(mail.idempotencyKey).toBe('saas-trial-receipt/' + event.id);
+    expect(mail.to).toBe('owner@example.test');
+    expect(mail.subject).toContain(locale === 'fr' ? 'demande de site d’essai' : 'trial site request');
+    expect(mail.html).toContain('Fleet &lt;Test&gt;');
+    expect(mail.html).toContain('trial.example.test');
+    expect(mail.html).toContain(locale === 'fr' ? 'Mon environnement' : 'My environment');
+    expect(callsMatching('INSERT INTO konektag.saas_trial_requests')).toHaveLength(0);
+    expect(callsMatching('SET processed_at')).toHaveLength(1);
+  });
+
+  it('does not send to an address from the event if the account has no email', async () => {
+    mockDecrypt.mockReturnValue('{}');
+    pendingEvents = [userEvent('SaasTrialRequested', { payload: { siteKey: 'EUROPE', locale: 'fr', email: 'other@example.test' } })];
+    await processPending();
+    expect(mockSendReceipt).not.toHaveBeenCalled();
     expect(callsMatching('INSERT INTO konektag.outbox_dead_letters')).toHaveLength(1);
   });
 });

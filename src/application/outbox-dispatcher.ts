@@ -445,6 +445,26 @@ async function dispatch(event: any): Promise<void> {
       break;
     }
 
+    case 'SaasTrialRequested': {
+      const { siteKey, locale } = event.payload ?? {};
+      if (typeof siteKey !== 'string' || (locale !== 'fr' && locale !== 'en')) {
+        throw new PermanentOutboxError('SAAS_TRIAL_RECEIPT_INVALID');
+      }
+      const user = await getUserEmail(event.aggregate_id);
+      if (!user) throw new PermanentOutboxError(OUTBOX_RECIPIENT_NOT_FOUND);
+      const { rows: [request] } = await pool.query(
+        'SELECT plan_name, domain FROM konektag.saas_trial_requests WHERE site_key=$1 AND account_id=$2',
+        [siteKey, event.aggregate_id],
+      );
+      if (!request) throw new PermanentOutboxError('SAAS_TRIAL_REQUEST_NOT_FOUND');
+      const { trialReceipt } = await import('./subscriptions/trial-receipt.ts');
+      const accepted = await emailService.send({
+        to: user.email, idempotencyKey: 'saas-trial-receipt/' + event.id, ...trialReceipt(request, locale),
+      });
+      if (!accepted) throw new Error('SAAS_TRIAL_RECEIPT_NOT_ACCEPTED');
+      break;
+    }
+
     case 'MerchantCashReceiptRequested':
       if (typeof event.payload?.receiptId !== 'string') throw new Error('CASH_RECEIPT_EVENT_INVALID');
       await deliverCashReceipt(event.payload.receiptId);
