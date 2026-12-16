@@ -159,6 +159,7 @@ export function subscriptionView(status: AccountStatus, plans: Map<string, any>,
   const plan = reference?.plan ? plans.get(reference.plan) : null;
   return {
     subscription: reference?.subscription ?? null,
+    siteUrl: environmentView(status, null)?.url ?? null,
     offer: plan ? { id: plan.name, label: plan.plan_name || plan.name,
       price: billablePlan(plan, plan.currency)
         ? { amount: String(plan.cost), currency: plan.currency, interval: 'month', taxIncluded: false } : null } : null,
