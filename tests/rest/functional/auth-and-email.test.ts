@@ -21,6 +21,7 @@ describe('[REST BUSINESS POST /api/account/update-profile]',()=>{
   external.getUser.mockResolvedValueOnce({ firstName: 'Old' }).mockResolvedValueOnce({ firstName: 'Ada' });
   const crypto=await encrypted();sql(/SELECT u.id, u.encrypted_data/,[{id:actor,encrypted_data:crypto.encrypt(JSON.stringify({firstName:'Old',lastName:'Keep',email:'private@example.invalid'}))}],v=>expect(v).toEqual(['kc-owner']));
   sql(/UPDATE konektag.users/,[],v=>{expect(v[1]).toBe(actor);expect(Buffer.isBuffer(v[0])).toBe(true);expect(JSON.parse(crypto.decrypt(v[0]))).toEqual({firstName:'Ada',lastName:'Keep',email:'private@example.invalid',locale:'fr'});});
+  sql(/INSERT INTO konektag.audit_logs/,[],v=>{expect(v[0]).toBe(actor);expect(JSON.parse(v[2])).toEqual({changedFields:['firstName'],kycHistory:[]});expect(v[2]).not.toContain('Ada');expect(v[2]).not.toContain('private@example.invalid');});
   sql(/INSERT INTO konektag.outbox_events/,[],v=>{expect(v[1]).toBe(actor);expect(JSON.parse(v[2])).toEqual({userId:actor,keycloakId:'kc-owner',changedFields:['firstName','locale']});expect(v[2]).not.toContain('Ada');expect(v[2]).not.toContain('private@example.invalid');});
   expect(await(await call(source,'POST',{firstName:'Ada',locale:'fr'})).json()).toEqual({success:true,changedFields:['firstName','locale']});expect(external.updateUserIdentity).toHaveBeenCalledWith('kc-owner',{firstName:'Ada'});expect(db.query.mock.calls.some(([q])=>q==='COMMIT')).toBe(true);consumed();
  });

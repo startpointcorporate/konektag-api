@@ -35,16 +35,3 @@ export type IdentityUpdate = z.infer<typeof profileUpdate>;
 export class ProfileError extends Error {
   constructor(public status: number, code: string) { super(code); }
 }
-
-// COMPLETED alone does not establish verification. The KYC gate accepts any verified order.
-export const kycColumns = `
-  u.state,
-  EXISTS (SELECT 1 FROM konektag.kyc_orders k WHERE k.user_id=u.id
-    AND k.deleted_at IS NULL AND k.status IN ('pending','quarantined','scanning','processing','pending_review')) AS in_review,
-  EXISTS (SELECT 1 FROM konektag.kyc_orders k WHERE k.user_id=u.id
-    AND k.status='verified' AND (k.verified_at IS NOT NULL OR k.deleted_at IS NULL)) AS verified`;
-export function identityLock(row: { state: string; in_review?: boolean; verified?: boolean }) {
-  if (row.in_review || ['KYC_PENDING','KYC_PROCESSING','KYC_PENDING_REVIEW'].includes(row.state)) return 'KYC_IN_REVIEW';
-  if (row.verified || ['KYC_VALIDATED','KYC_VERIFIED','KYC_ENHANCED'].includes(row.state)) return 'KYC_REVALIDATION_REQUIRED';
-  return null;
-}

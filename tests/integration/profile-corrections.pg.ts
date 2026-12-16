@@ -64,13 +64,20 @@ it('corrects the session registration, protects consent and proof, and rolls bac
   expect((await put({lastName:'Lost',phoneNumber:null})).status).toBe(409);
   expect(await get()).toMatchObject({lastName:'Updated',phoneNumber:'+2427654321'});
   await db.query(`INSERT INTO konektag.kyc_orders(user_id,status,correlation_id) VALUES ($1,'pending_review',$2)`,[id,randomUUID()]);
-  expect((await get()).identityEditable).toBe(false);
-  expect((await put({firstName:'Lost'})).status).toBe(409);
+  expect((await get()).identityEditable).toBe(true);
+  expect((await put({firstName:'Review correction'})).status).toBe(200);
+  expect((await get()).firstName).toBe('Review correction');
+  expect((await db.query("SELECT status FROM konektag.kyc_orders WHERE user_id=$1",[id])).rows).toEqual([{status:'pending_review'}]);
   await db.query("UPDATE konektag.kyc_orders SET status='rejected' WHERE user_id=$1",[id]);
   expect((await put({firstName:'Corrected'})).status).toBe(200);
   await db.query("UPDATE konektag.kyc_orders SET status='verified',verified_at=now() WHERE user_id=$1",[id]);
   await db.query("UPDATE konektag.users SET state='COMPLETED' WHERE id=$1",[id]);
-  expect((await get()).identityLockDetail).toBe('KYC_REVALIDATION_REQUIRED');
-  expect((await put({birthDate:'2000-01-01'})).status).toBe(409);
+  expect((await get()).identityLockDetail).toBe(null);
+  expect((await put({birthDate:'2000-01-01'})).status).toBe(200);
+  expect((await get()).birthDate).toBe('2000-01-01');
+  expect((await db.query("SELECT status,verified_at IS NOT NULL AS verified FROM konektag.kyc_orders WHERE user_id=$1",[id])).rows)
+    .toEqual([{status:'verified',verified:true}]);
+  const audits=(await db.query("SELECT payload FROM konektag.audit_logs WHERE user_id=$1 AND event_type='KYC_IDENTITY_CORRECTED' ORDER BY created_at",[id])).rows;
+  expect(audits.at(-1)?.payload).toMatchObject({changedFields:['birthDate'],userState:'COMPLETED',kycHistory:[{status:'verified'}]});
   expect((await put({city:'Paris'})).status).toBe(200);
 });

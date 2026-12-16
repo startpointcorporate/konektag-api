@@ -3,7 +3,7 @@ import { keycloakAdapter } from '../../../infrastructure/adapters/keycloak-adapt
 import pool from '../../../infrastructure/database/pool.ts';
 import { authService } from '../../../application/services/auth-service.ts';
 import { encryptionService } from '../../../infrastructure/adapters/encryption-service.ts';
-import { profileUpdate, requestCode, ProfileError, identityLock, kycColumns } from '../../../application/services/profile-contract.ts';
+import { profileUpdate, requestCode, ProfileError } from '../../../application/services/profile-contract.ts';
 
 interface UserProfileResponse {
   firstName: string;
@@ -42,7 +42,7 @@ export const GET: RouteHandler = async ({ locals }) => {
   try {
     const { rows } = await pool.query(
       `SELECT
-        ${kycColumns}, u.legal_country, u.username,
+        u.legal_country, u.username,
         u.locale,
         u.email_verified,
         u.phone_verified,
@@ -92,9 +92,9 @@ export const GET: RouteHandler = async ({ locals }) => {
       locale: db.locale ?? null,
       profileType: db.profile_type ?? null,
       legalCountry: db.legal_country ?? null,
-      identityEditable: !identityLock(db),
-      identityEditBlockedReason: identityLock(db) ? 'KYC_REVIEW_OR_VALIDATED' : null,
-      identityLockDetail: identityLock(db),
+      identityEditable: true,
+      identityEditBlockedReason: null,
+      identityLockDetail: null,
     };
 
     return json(response);
@@ -128,7 +128,6 @@ export const PUT: RouteHandler = async ({ locals, request }) => {
     await authService.updateUserProfile(user.keycloak_id, parsed.data);
     return json({ message: 'Profile updated successfully' });
   } catch (error) {
-    if (error instanceof ProfileError && error.message === 'IDENTITY_EDIT_LOCKED_KYC') return json({ error: 'IDENTITY_EDIT_LOCKED_KYC', reason: 'KYC_REVIEW_OR_VALIDATED' }, 409);
     if (error instanceof ProfileError) return json({ error: error.message }, error.status);
     console.error('Profile update failed');
     return json({ error: 'Failed to update profile' }, 500);
