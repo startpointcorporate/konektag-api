@@ -94,3 +94,36 @@ class TrialDomainTest(unittest.TestCase):
             self.assertEqual(confirm(self.key, json.dumps(self.data), ready=True),
                              result if len(result) == 64 else False)
             self.assertEqual(command.call_args.args[0][-1], "READY")
+
+    def test_trial_window_stops_at_first_delivery(self):
+        from datetime import date, datetime, timezone
+        from saas_trial_domain import align_window
+        self.doc.k360_client_site = self.data["domain"]
+        ctx = {"subscription": "sub"}
+        req = SimpleNamespace(category="IT", k360_it_context=json.dumps(ctx), status="Open")
+        sub = SimpleNamespace(name="sub", party_type="Customer", party="C1", docstatus=0, k360_access_mode="Trial",
+                              status="Trialing", plans=[SimpleNamespace(plan="Monthly")], cancelation_date=None,
+                              k360_access_invoice=None, creation=date(2026, 12, 1), start_date=date(2026, 12, 1),
+                              db_set=Mock())
+        get = self.frappe.get_doc.side_effect
+        self.frappe.get_doc.side_effect = lambda dt, *a, **k: {"Merchant Request": req, "Subscription": sub}.get(dt, get(dt))
+        utils = SimpleNamespace(get_system_timezone=lambda: "Europe/Paris", getdate=lambda x: x,
+                                nowdate=lambda: date(2026, 12, 16))
+        it = SimpleNamespace(CATEGORY="IT", reserved_domain=lambda _: self.data["domain"])
+        with patch.dict(sys.modules, {"frappe.utils": utils, "konektag_360.ticketing.it": it,
+                                      "konektag_360.ticketing": SimpleNamespace(it=it)}):
+            args = (self.frappe, self.key, self.data, "ticket", ctx)
+            self.assertEqual(align_window(*args, None), "UPDATED")
+            self.assertEqual(sub.db_set.call_args.args[0]["end_date"], date(2026, 12, 25))
+            req.status = "Resolved"
+            delivery = datetime(2026, 12, 13, 23, 30, tzinfo=timezone.utc)
+            self.assertEqual(align_window(*args, delivery), "UPDATED")
+            dates = sub.db_set.call_args.args[0]
+            self.assertEqual(dates["trial_period_start"], date(2026, 12, 14))
+            self.assertEqual(dates["trial_period_end"], date(2026, 12, 23))
+            sub.start_date = dates["trial_period_start"]
+            self.assertEqual(align_window(*args, delivery), "ALIGNED")
+            self.assertEqual(sub.db_set.call_count, 2)
+            sub.k360_access_mode = "Prepaid"
+            with self.assertRaises(ValueError):
+                align_window(*args, delivery)

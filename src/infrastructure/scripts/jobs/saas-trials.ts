@@ -13,7 +13,7 @@ async function main() {
     throw new Error('Invalid network origin');
   const input = createInterface({ input: process.stdin });
   const lines = input[Symbol.asyncIterator]();
-  async function ask(mode: 'DOMAIN' | 'READY', row: object) {
+  async function ask(mode: 'DOMAIN' | 'READY' | 'WINDOW', row: object) {
     process.stdout.write(mode + ' ' + JSON.stringify(row) + '\n');
     const timer = setTimeout(() => input.close(), 50_000);
     try {
@@ -28,7 +28,7 @@ async function main() {
       if (result === 'failed') process.exitCode = 1;
     }
     for (let i = 0; i < 10; i++) {
-      const result = await queueNextReady(site, row => ask('READY', row));
+      const result = await queueNextReady(site, row => ask('READY', row), row => ask('WINDOW', row));
       if (result === 'empty') break;
       if (result === 'failed') process.exitCode = 1;
     }

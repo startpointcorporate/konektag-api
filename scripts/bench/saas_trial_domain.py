@@ -71,16 +71,90 @@ def admin_proof(frappe, domain):
     return hashlib.sha256((domain + ":" + login).encode()).hexdigest()
 
 
+def delivery_day(frappe, key, ticket, data):
+    """First central resolution is immutable across retries and ticket reopenings."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from frappe.utils import get_system_timezone
+    from konektag_360.ticketing import it
+    frappe.init(site=it.DESTINATION, sites_path=".")
+    try:
+        frappe.connect()
+        rows = frappe.get_all("Issue", filters={"k360_it_source": NETWORKS[key],
+                              "k360_local_request": ticket, "k360_category": it.CATEGORY},
+                              fields=["name", "k360_it_context", "status"], limit_page_length=2)
+        if len(rows) != 1:
+            raise ValueError("Missing or ambiguous issue")
+        issue = rows[0]
+        ctx = json.loads(issue.k360_it_context)
+        if ctx["customer"] != data["customer"] or ctx["domain"] != data["domain"]:
+            raise ValueError("Issue mismatch")
+        resolved = frappe.db.get_value("Merchant Ticket Event", {"issue": issue.name, "status": "Resolved"},
+                                       "creation", order_by="sequence asc")
+        if not resolved and issue.status in ("Resolved", "Closed"):
+            raise ValueError("Missing delivery event")
+        if resolved:
+            resolved = datetime.fromisoformat(str(resolved)).replace(tzinfo=ZoneInfo(get_system_timezone()))
+        return ctx, resolved
+    finally:
+        frappe.destroy()
+
+
+def align_window(frappe, key, data, ticket, context, resolved):
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    from frappe.utils import get_system_timezone, getdate, nowdate
+    from konektag_360.ticketing import it
+    customer = checked_customer(frappe, key, data)
+    request = frappe.get_doc("Merchant Request", ticket, for_update=True)
+    if (customer.k360_client_site != data["domain"] or request.category != it.CATEGORY
+            or json.loads(request.k360_it_context) != context
+            or (not resolved and request.status in ("Resolved", "Closed"))):
+        raise ValueError("Trial request mismatch")
+    sub = frappe.get_doc("Subscription", context["subscription"], for_update=True)
+    if (sub.party_type != "Customer" or sub.party != customer.name or sub.docstatus == 2
+            or sub.k360_access_mode != "Trial" or sub.status not in ("Trialing", "Completed")
+            or len(sub.plans) != 1 or sub.plans[0].plan != data["plan_name"]
+            or sub.cancelation_date or sub.k360_access_invoice
+            or frappe.db.exists("Subscription", {"party_type": "Customer", "party": customer.name,
+                                                 "name": ["!=", sub.name], "docstatus": ["!=", 2]})):
+        raise ValueError("Ineligible trial")
+    today = getdate(nowdate())
+    # Provisioning needs active rights. Roll the provisional window forward
+    # only until the first verified delivery, then freeze it on that local day.
+    start = resolved.astimezone(ZoneInfo(get_system_timezone())).date() if resolved else today
+    if start > today or start < getdate(sub.creation):
+        raise ValueError("Invalid trial date")
+    if getdate(sub.start_date) == start:
+        return "ALIGNED"
+    end = start + timedelta(days=9)
+    sub.db_set(dict(start_date=start, trial_period_start=start, current_invoice_start=start,
+                    end_date=end, trial_period_end=end, current_invoice_end=end,
+                    status="Trialing" if end >= today else "Completed"))
+    return "UPDATED"
+
+
 def main():
     import frappe
     key = sys.argv[1]
     data = json.loads(sys.stdin.buffer.read(4097))
+    window = sys.argv[2:] == ["WINDOW"]
+    ticket = data.pop("ticket") if window else None
     validate_request(key, data)
     os.chdir("/home/frappe/frappe-bench/sites")
+    if window:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,140}", ticket):
+            raise ValueError("Invalid ticket")
+        context, resolved = delivery_day(frappe, key, ticket, data)
     frappe.init(site=NETWORKS[key], sites_path=".")
     try:
         frappe.connect()
         frappe.set_user("Administrator")
+        if window:
+            result = align_window(frappe, key, data, ticket, context, resolved)
+            frappe.db.commit()
+            print(result)
+            return
         if sys.argv[2:] == ["READY"]:
             if checked_customer(frappe, key, data).k360_client_site != data["domain"]:
                 raise ValueError("Domain not assigned")

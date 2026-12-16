@@ -82,7 +82,8 @@ export async function runNext(site: FrappeSite, operator: DomainOperator) {
 
 // After IT submission the same scheduling column drives readiness checks.
 // Trials submitted before acknowledgement mail was introduced default to French.
-export async function queueNextReady(site: FrappeSite, verify: (request: Request) => Promise<string>) {
+export async function queueNextReady(site: FrappeSite, verify: (request: Request) => Promise<string>,
+  align: (request: Request & { ticket: string }) => Promise<string>) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -111,8 +112,16 @@ export async function queueNextReady(site: FrappeSite, verify: (request: Request
         { strict: true, domain: row.domain, ticket: it_request });
       check(status.site === row.domain && status.environment_request === it_request);
       const trial = status.contracts.find(c => c.mode === 'Trial' && c.plan === row.plan_name);
-      ended = trial?.state === 'expired' || trial?.state === 'revoked';
-      if (environmentView(status, null)?.state === 'ready' && trial?.state === 'active') {
+      let updated = false;
+      if (!status.disabled && status.contracts.length === 1 && trial?.start && trial.start < terms.start
+          && (trial.state === 'active' || trial.state === 'expired')) {
+        const window = await align({ ...request, ticket: it_request });
+        check(window === 'UPDATED' || window === 'ALIGNED');
+        updated = window === 'UPDATED';
+      }
+      // Re-read the authoritative dates next pass before notifying or stopping.
+      ended = !updated && (trial?.state === 'expired' || trial?.state === 'revoked');
+      if (!updated && environmentView(status, null)?.state === 'ready' && trial?.state === 'active') {
         const result = await verify(request);
         check(/^[a-f0-9]{64}$/.test(result));
         proof = result;
