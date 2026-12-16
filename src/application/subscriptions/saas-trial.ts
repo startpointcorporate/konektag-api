@@ -1,4 +1,6 @@
 import { clientSite, preview, readNetwork } from './network-trial.ts';
+import { OutboxRepository } from '../../infrastructure/repositories/outbox-repository.ts';
+import { getCorrelationId } from '../../infrastructure/correlation-id.ts';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import pool from '../../infrastructure/database/pool.ts';
@@ -234,7 +236,7 @@ async function lock<T>(key: string, run: (client: PoolClient) => Promise<T>): Pr
 /** Submit the customer's choice. Only the network automation can start a trial. */
 export async function startSaasTrial(site: FrappeSite, input: {
   accountId: string; email: string | null; planName: string; company: string;
-  companyDetails?: CompanyDetails; operationId: string; timeZone: string;
+  companyDetails?: CompanyDetails; locale: 'fr' | 'en'; operationId: string; timeZone: string;
 }) {
   return lock('saas-trial:' + site.key + ':' + input.accountId, async client => {
     const { trial, all } = await accountCustomers(site, input.accountId, client);
@@ -273,6 +275,12 @@ export async function startSaasTrial(site: FrappeSite, input: {
       }
       await client.query('INSERT INTO konektag.saas_trial_requests(site_key,account_id,customer,plan_name,domain) VALUES($1,$2,$3,$4,$5)',
         [site.key, input.accountId, customer, plan.name, domain]);
+      // Same transaction as the first insert. Replays and rolled-back requests never enqueue mail.
+      await new OutboxRepository(client).insert({
+        correlationId: getCorrelationId(), aggregateType: 'User', aggregateId: input.accountId,
+        eventType: 'SaasTrialRequested', eventVersion: 1,
+        payload: { siteKey: site.key, locale: input.locale },
+      });
     } else if (requested.plan_name !== input.planName ||
         (input.companyDetails && domain !== input.companyDetails.siteAlias + '.erp.konektag.eu')) {
       throw new SaasTrialError('SAAS_TRIAL_ALREADY_USED', 409);

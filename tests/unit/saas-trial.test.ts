@@ -92,7 +92,7 @@ describe('public catalogue', () => {
 
 describe('starting the trial', () => {
   const input = { accountId: '11111111-1111-4111-8111-111111111111', email: 'client@example.test', planName: plan.name,
-    company: 'Réseau Congo', companyDetails: details, operationId: '22222222-2222-4222-8222-222222222222', timeZone: 'Africa/Brazzaville' };
+    company: 'Réseau Congo', companyDetails: details, locale: 'fr' as const, operationId: '22222222-2222-4222-8222-222222222222', timeZone: 'Africa/Brazzaville' };
 
   it.each(['', 'congo', 'liban', 'europe', 'bad--name', 'another.example', '-test', 'a'.repeat(64)])('rejects invalid or reserved alias %s', async siteAlias => {
     const { site, insert } = fakeSite({}, docs);
@@ -114,9 +114,25 @@ describe('starting the trial', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
+  const receipts = () => db.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO konektag.outbox_events'));
+
+  it('rolls back the request if its receipt cannot be queued', async () => {
+    const { site } = fakeSite({}, docs, [], { site: null });
+    db.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('INSERT INTO konektag.outbox_events')) throw new Error('queue unavailable');
+      return { rows: [] };
+    });
+    await expect(startSaasTrial(site, input)).rejects.toThrow('queue unavailable');
+    expect(db.query).toHaveBeenLastCalledWith('ROLLBACK');
+  });
+
   it('records a pending request without assigning a site or starting the clock', async () => {
     const { site, call, insert } = fakeSite({}, docs, [], { site: null });
     expect(await startSaasTrial(site, input)).toMatchObject({ created: false, pendingTrial: plan.name, subscription: null });
+    expect(receipts()).toHaveLength(1);
+    expect(receipts()[0][1].slice(1)).toEqual(['User', input.accountId, 'SaasTrialRequested', 1,
+      JSON.stringify({ siteKey: site.key, locale: 'fr' })]);
+    expect(db.query).toHaveBeenLastCalledWith('COMMIT');
     expect(insert).toHaveBeenCalledWith('Customer', expect.objectContaining({
       alias: 'client-fictif', customer_details: customerReference('KONEKTAG_CG', trialPurchaseId(input.accountId)) }));
     expect(insert).not.toHaveBeenCalledWith('Subscription', expect.anything());
@@ -126,6 +142,7 @@ describe('starting the trial', () => {
   it('never creates a trial even when a domain is already assigned', async () => {
     const { site, call, insert } = fakeSite({}, docs, [{ name: 'CUST-1' }]);
     const result = await startSaasTrial(site, { ...input, companyDetails: undefined });
+    expect(receipts()).toHaveLength(0);
     expect(result.subscription).toBeNull();
     expect(insert).not.toHaveBeenCalled();
     expect(site.update).not.toHaveBeenCalled();
@@ -136,6 +153,7 @@ describe('starting the trial', () => {
     const result = await startSaasTrial(site, input);
     expect(insert).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalledWith('konektag_360.ticketing.it.create', expect.anything());
+    expect(receipts()).toHaveLength(0);
     expect(result.created).toBe(false);
     expect(result.subscription?.subscription).toBe('SUB-T1');
   });
