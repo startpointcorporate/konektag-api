@@ -44,6 +44,8 @@ it('publishes the strict current-user identity contract',()=>{
   const profile=route.get.responses['200'].content['application/json'].schema;
   expect(profile.required).toContain('identityEditable');
   expect(profile.properties).toHaveProperty('identityEditBlockedReason');
+  expect(profile.properties.identityEditBlockedReason.type).toBe('null');
+  expect(profile.properties.identityLockDetail.type).toBe('null');
   expect(profile.properties.username.readOnly).toBe(true);
   const [update, challenge]=route.put.requestBody.content['application/json'].schema.oneOf;
   expect(Object.keys(update.properties)).toEqual(expect.arrayContaining(['firstName','lastName','displayName','address','birthDate','country','city','paymentOtpEmail','kSendHistoryEmail','email','phoneNumber','legalCountry','legalDocuments','locale']));
@@ -53,7 +55,8 @@ it('publishes the strict current-user identity contract',()=>{
   expect(profile.properties).not.toHaveProperty('currentPassword');
   expect(challenge.required).toEqual(['requestEmailCode']);
   expect(update.additionalProperties).toBe(false);
-  expect(route.put.responses['409'].description).toContain('KYC_IN_REVIEW');
+  expect(route.put.responses['409'].description).toBe('IDENTITY_CONFLICT ou LEGAL_DOCUMENTS_CHANGED');
+  expect(paths['/api/account/update-profile'].post.responses).not.toHaveProperty('409');
 });
 
 it('publishes the exact KYC admin contract for the Web',()=>{

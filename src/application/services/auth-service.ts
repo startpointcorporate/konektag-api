@@ -4,15 +4,11 @@ import { encryptionService } from '../../infrastructure/adapters/encryption-serv
 
 import { createHash } from 'node:crypto';
 import { getCorrelationId } from '../../infrastructure/correlation-id.ts';
-import { identityLock, kycColumns, ProfileError, type IdentityUpdate } from './profile-contract.ts';
+import { ProfileError, type IdentityUpdate } from './profile-contract.ts';
 import { legalDocumentService, LegalDocumentsUnavailableError } from './legal-document-service.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 type RemotePatch = Parameters<typeof keycloakAdapter.updateUserIdentity>[1];
-
-export class IdentityEditLockedError extends ProfileError {
-  constructor() { super(409, 'IDENTITY_EDIT_LOCKED_KYC'); }
-}
 
 export class AuthService {
   async exchangeCode(code: string, codeVerifier: string, redirectUri: string) {
@@ -88,7 +84,11 @@ export class AuthService {
       await client.query('BEGIN');
       const { rows: [user] } = await client.query(
         `SELECT u.id, u.encrypted_data, u.username, u.locale, u.phone_number,
-          u.birth_date::text AS birth_date, u.payment_otp_email, u.k_send_history_email, ${kycColumns}
+          u.birth_date::text AS birth_date, u.payment_otp_email, u.k_send_history_email, u.state,
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('id', k.id, 'status', k.status)
+            ORDER BY k.created_at)
+            FROM konektag.kyc_orders k
+            WHERE k.user_id = u.id AND k.deleted_at IS NULL), '[]'::jsonb) AS kyc_history
          FROM konektag.users u WHERE u.keycloak_id = $1 AND u.deleted_at IS NULL FOR UPDATE OF u`,
         [keycloakId],
       );
@@ -101,15 +101,13 @@ export class AuthService {
 
       const columns: Record<string, unknown> = {};
       const remote: RemotePatch = {};
-      const lock = identityLock(user);
+      const correctedIdentityFields: string[] = [];
       for (const field of ['firstName','lastName','birthDate'] as const) {
         const value = data[field];
         if (value === undefined) continue;
         const old = field === 'birthDate' ? user.birth_date ?? pii.birthDate ?? null : pii[field];
-        if (lock) {
-          if (value !== old) throw new IdentityEditLockedError();
-          continue;
-        }
+        if (value === old) continue;
+        correctedIdentityFields.push(field);
         pii[field] = value;
         if (field === 'birthDate') columns.birth_date = value;
         else remote[field] = data[field];
@@ -181,6 +179,16 @@ export class AuthService {
       await client.query(
         `UPDATE konektag.users SET encrypted_data = $1, updated_at = now(), version = version + 1
           ${sets.length ? ', ' + sets.join(', ') : ''} WHERE id = $2`, [prepared, user.id, ...Object.values(columns)]);
+      if (correctedIdentityFields.length) {
+        await client.query(
+          `INSERT INTO konektag.audit_logs (user_id, correlation_id, event_type, payload)
+           VALUES ($1,$2,'KYC_IDENTITY_CORRECTED',$3)`,
+          [user.id,getCorrelationId(),JSON.stringify({
+            changedFields: correctedIdentityFields,
+            userState: user.state,
+            kycHistory: user.kyc_history ?? [],
+          })]);
+      }
       if (legacyEvent) {
         await client.query(
           `INSERT INTO konektag.outbox_events (correlation_id,aggregate_type,aggregate_id,event_type,event_version,payload)

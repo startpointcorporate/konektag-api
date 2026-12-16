@@ -10,7 +10,7 @@ vi.mock('../../src/infrastructure/adapters/keycloak-adapter.ts', () => ({ keyclo
 vi.mock('../../src/infrastructure/adapters/encryption-service.ts', () => ({ encryptionService: {
   decrypt: m.decrypt, encrypt: m.encrypt,
 } }));
-import { AuthService, IdentityEditLockedError } from '../../src/application/services/auth-service.ts';
+import { AuthService } from '../../src/application/services/auth-service.ts';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -42,14 +42,18 @@ describe('AuthService identity consistency', () => {
     { state: 'KYC_PENDING_REVIEW', verified: false },
     { state: 'KYC_VALIDATED', verified: false },
     { state: 'COMPLETED', verified: true },
-  ])('rejects identity changes for locked KYC state %j', async locked => {
+  ])('records identity corrections without rewriting KYC history for state %j', async kyc => {
       m.query.mockImplementation(async (sql: string) => sql.includes('SELECT u.id')
-        ? { rows: [{ id: 'user-id', encrypted_data: Buffer.from('old'), ...locked }] }
+        ? { rows: [{ id: 'user-id', encrypted_data: Buffer.from('old'), kyc_history: [{id:'kyc-1',status:'verified'}], ...kyc }] }
         : { rows: [] });
-      await expect(new AuthService().updateUserProfile('session-keycloak-id', { firstName: 'Ada' }))
-        .rejects.toBeInstanceOf(IdentityEditLockedError);
-      expect(m.updateUserIdentity).not.toHaveBeenCalled();
-      expect(m.query).toHaveBeenCalledWith('ROLLBACK');
+      await new AuthService().updateUserProfile('session-keycloak-id', { firstName: 'Ada' });
+      expect(m.updateUserIdentity).toHaveBeenCalledWith('session-keycloak-id', {firstName:'Ada'});
+      const audit = m.query.mock.calls.find(([sql]) => sql.includes('KYC_IDENTITY_CORRECTED'));
+      expect(audit?.[1]?.[0]).toBe('user-id');
+      expect(JSON.parse(audit?.[1]?.[2])).toEqual({
+        changedFields:['firstName'], userState:kyc.state, kycHistory:[{id:'kyc-1',status:'verified'}],
+      });
+      expect(m.query).toHaveBeenCalledWith('COMMIT');
   });
 
   it('does not mutate Keycloak when the encrypted PostgreSQL copy cannot be prepared', async () => {
