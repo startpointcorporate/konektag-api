@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockClient = { query: vi.fn(), release: vi.fn() };
@@ -101,7 +102,7 @@ function routeQueries() {
       return { rows: user ? [user] : [] };
     }
     if (text.includes('SELECT plan_name, domain FROM konektag.saas_trial_requests')) {
-      return { rows: [{ plan_name: 'Fleet <Test>', domain: 'trial.example.test' }] };
+      return { rows: [{ plan_name: 'Fleet <Test>', domain: 'trial.erp.konektag.eu' }] };
     }
     if (text.includes('SELECT encrypted_data FROM konektag.users')) {
       return { rows: [{ encrypted_data: Buffer.from('enc') }] };
@@ -828,7 +829,7 @@ describe('Trial site acknowledgement', () => {
     expect(mail.to).toBe('owner@example.test');
     expect(mail.subject).toContain(locale === 'fr' ? 'demande de site d’essai' : 'trial site request');
     expect(mail.html).toContain('Fleet &lt;Test&gt;');
-    expect(mail.html).toContain('trial.example.test');
+    expect(mail.html).toContain('trial.erp.konektag.eu');
     expect(mail.html).toContain(locale === 'fr' ? 'Mon environnement' : 'My environment');
     expect(callsMatching('INSERT INTO konektag.saas_trial_requests')).toHaveLength(0);
     expect(callsMatching('SET processed_at')).toHaveLength(1);
@@ -837,6 +838,37 @@ describe('Trial site acknowledgement', () => {
   it('does not send to an address from the event if the account has no email', async () => {
     mockDecrypt.mockReturnValue('{}');
     pendingEvents = [userEvent('SaasTrialRequested', { payload: { siteKey: 'EUROPE', locale: 'fr', email: 'other@example.test' } })];
+    await processPending();
+    expect(mockSendReceipt).not.toHaveBeenCalled();
+    expect(callsMatching('INSERT INTO konektag.outbox_dead_letters')).toHaveLength(1);
+  });
+});
+
+describe('Provisioned trial site', () => {
+  const proof = createHash('sha256').update('trial.erp.konektag.eu:owner@example.test').digest('hex');
+  it.each(['fr', 'en'])('delivers the verified admin login and site URL in %s', async locale => {
+    mockDecrypt.mockReturnValue(JSON.stringify({ email: 'owner@example.test' }));
+    mockSendReceipt.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const event = userEvent('SaasTrialReady', { payload: { siteKey: 'EUROPE', locale, proof } });
+    pendingEvents = [event];
+    await processPending();
+    pendingEvents = [{ ...event, attempts: 1 }];
+    await processPending();
+    const [mail] = mockSendReceipt.mock.calls[0];
+    expect(mockSendReceipt.mock.calls[1][0]).toEqual(mail);
+    expect(mail.idempotencyKey).toBe('saas-trial-ready/' + event.id);
+    expect(mail.to).toBe('owner@example.test');
+    expect(mail.subject).toContain(locale === 'fr' ? 'est prêt' : 'is ready');
+    expect(mail.html).toContain('href="https://trial.erp.konektag.eu/"');
+    expect(mail.html).toContain('href="https://trial.erp.konektag.eu/login"');
+    expect(mail.html).toContain('owner@example.test');
+    expect(mail.html).not.toMatch(/password|mot de passe|Administrator<|[a-f0-9]{64}/i);
+    expect(callsMatching('SET processed_at')).toHaveLength(1);
+  });
+
+  it('blocks delivery after an account address change', async () => {
+    mockDecrypt.mockReturnValue(JSON.stringify({ email: 'other@example.test' }));
+    pendingEvents = [userEvent('SaasTrialReady', { payload: { siteKey: 'EUROPE', locale: 'fr', proof } })];
     await processPending();
     expect(mockSendReceipt).not.toHaveBeenCalled();
     expect(callsMatching('INSERT INTO konektag.outbox_dead_letters')).toHaveLength(1);

@@ -16,3 +16,18 @@ export function trialReceipt(request: { plan_name: string; domain: string }, loc
   ].join('');
   return { subject, html };
 }
+
+export function trialReady(domain: string, login: string, locale: 'fr' | 'en') {
+  const en = locale === 'en';
+  const subject = en ? 'Your Konektag trial site is ready' : 'Votre site d’essai Konektag est prêt';
+  const url = 'https://' + escapeHtml(domain) + '/';
+  const html = [
+    '<p>' + (en ? 'Hello,' : 'Bonjour,') + '</p>',
+    '<p>' + subject + '.</p>',
+    '<p><a href="' + url + '">' + url + '</a></p>',
+    '<p><strong>' + (en ? 'Administrator login' : 'Identifiant administrateur') + '</strong> — ' + escapeHtml(login) + '</p>',
+    '<p><a href="' + url + 'login">' + (en ? 'Sign in to my site' : 'Me connecter à mon site') + '</a></p>',
+    '<p>' + (en ? 'The Konektag team' : 'L’équipe Konektag') + '</p>',
+  ].join('');
+  return { subject, html };
+}

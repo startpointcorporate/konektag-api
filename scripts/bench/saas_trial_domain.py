@@ -25,7 +25,7 @@ def validate_request(key, data):
             raise ValueError("Invalid reference")
 
 
-def assign_domain(frappe, key, data):
+def checked_customer(frappe, key, data):
     from konektag_360.ticketing.it import reserved_domain
     validate_request(key, data)
     if frappe.local.site != NETWORKS[key]:
@@ -43,6 +43,12 @@ def assign_domain(frappe, key, data):
             or customer.owner not in (frappe.conf.get("k360_saas_integration_users") or [])
             or customer.alias != domain.split(".")[0] or reserved_domain(customer) != domain):
         raise ValueError("Customer or domain mismatch")
+    return customer
+
+
+def assign_domain(frappe, key, data):
+    customer = checked_customer(frappe, key, data)
+    domain = data["domain"]
     if not customer.k360_client_site:
         if frappe.db.exists("Subscription", {"party_type": "Customer", "party": customer.name}):
             raise ValueError("Customer already subscribed")
@@ -55,6 +61,16 @@ def assign_domain(frappe, key, data):
         raise ValueError("Domain not confirmed")
 
 
+def admin_proof(frappe, domain):
+    admins = frappe.conf.get("konektag_functional_admin_users")
+    if frappe.local.site != domain or not isinstance(admins, list) or len(admins) != 1:
+        raise ValueError("Missing functional administrator")
+    login = admins[0].strip().lower()
+    if "@" not in login or not frappe.db.exists("User", {"name": login, "enabled": 1}):
+        raise ValueError("Inactive functional administrator")
+    return hashlib.sha256((domain + ":" + login).encode()).hexdigest()
+
+
 def main():
     import frappe
     key = sys.argv[1]
@@ -65,9 +81,22 @@ def main():
     try:
         frappe.connect()
         frappe.set_user("Administrator")
-        assign_domain(frappe, key, data)
-        frappe.db.commit()
-        print("DOMAIN_CONFIRMED")
+        if sys.argv[2:] == ["READY"]:
+            if checked_customer(frappe, key, data).k360_client_site != data["domain"]:
+                raise ValueError("Domain not assigned")
+            frappe.db.rollback()
+        else:
+            assign_domain(frappe, key, data)
+            frappe.db.commit()
+            print("DOMAIN_CONFIRMED")
+            return
+    finally:
+        frappe.destroy()
+
+    frappe.init(site=data["domain"], sites_path=".")
+    try:
+        frappe.connect()
+        print(admin_proof(frappe, data["domain"]))
     finally:
         frappe.destroy()
 

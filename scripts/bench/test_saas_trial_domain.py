@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from saas_trial_domain import NETWORKS, assign_domain
+from saas_trial_domain import NETWORKS, admin_proof, assign_domain
 from saas_trial_queue import confirm
 
 
@@ -73,3 +73,24 @@ class TrialDomainTest(unittest.TestCase):
         self.assertTrue(confirm(self.key, message))
         self.assertEqual(command.call_args.kwargs["input"], message)
         self.assertNotIn(self.data["domain"], str(command.call_args.args))
+
+    def test_functional_admin_bound_to_site(self):
+        domain = self.data["domain"]
+        self.frappe.local.site = domain
+        self.frappe.conf["konektag_functional_admin_users"] = ["Owner@example.test"]
+        self.frappe.db.exists.return_value = True
+        digest = hashlib.sha256((domain + ":owner@example.test").encode()).hexdigest()
+        self.assertEqual(admin_proof(self.frappe, domain), digest)
+        with self.assertRaises(ValueError):
+            admin_proof(self.frappe, "other.erp.konektag.eu")
+        self.frappe.db.exists.return_value = False
+        with self.assertRaises(ValueError):
+            admin_proof(self.frappe, domain)
+
+    @patch("saas_trial_queue.subprocess.run")
+    def test_ready_only_returns_digest(self, command):
+        for result in ("DOMAIN_CONFIRMED", "admin@example.test", "abc", "a" * 64):
+            command.return_value.stdout = result
+            self.assertEqual(confirm(self.key, json.dumps(self.data), ready=True),
+                             result if len(result) == 64 else False)
+            self.assertEqual(command.call_args.args[0][-1], "READY")

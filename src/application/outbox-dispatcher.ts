@@ -445,6 +445,7 @@ async function dispatch(event: any): Promise<void> {
       break;
     }
 
+    case 'SaasTrialReady':
     case 'SaasTrialRequested': {
       const { siteKey, locale } = event.payload ?? {};
       if (typeof siteKey !== 'string' || (locale !== 'fr' && locale !== 'en')) {
@@ -457,7 +458,19 @@ async function dispatch(event: any): Promise<void> {
         [siteKey, event.aggregate_id],
       );
       if (!request) throw new PermanentOutboxError('SAAS_TRIAL_REQUEST_NOT_FOUND');
-      const { trialReceipt } = await import('./subscriptions/trial-receipt.ts');
+      const { trialReceipt, trialReady } = await import('./subscriptions/trial-receipt.ts');
+      if (event.event_type === 'SaasTrialReady') {
+        const { clientSite } = await import('./subscriptions/network-trial.ts');
+        const login = user.email.trim().toLowerCase();
+        const proof = crypto.createHash('sha256').update(request.domain + ':' + login).digest('hex');
+        if (!clientSite(request.domain) || event.payload.proof !== proof)
+          throw new PermanentOutboxError('SAAS_TRIAL_ADMIN_MISMATCH');
+        const sent = await emailService.send({
+          to: user.email, idempotencyKey: 'saas-trial-ready/' + event.id, ...trialReady(request.domain, login, locale),
+        });
+        if (!sent) throw new Error('SAAS_TRIAL_READY_NOT_ACCEPTED');
+        break;
+      }
       const accepted = await emailService.send({
         to: user.email, idempotencyKey: 'saas-trial-receipt/' + event.id, ...trialReceipt(request, locale),
       });
