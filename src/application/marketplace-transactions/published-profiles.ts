@@ -9,6 +9,36 @@
 
 export type Capability = 'restaurant' | 'hotel';
 
+export const MARKETPLACE_CLASSIFICATIONS = ['merchant', 'test', 'demo', 'draft', 'unknown'] as const;
+export type MarketplaceClassification = (typeof MARKETPLACE_CLASSIFICATIONS)[number];
+
+export interface MarketplaceIndexability {
+  /** Authoritative profile class published in the projection snapshot. */
+  classification: MarketplaceClassification;
+  /** Derived only from classification; names and slugs are never inspected. */
+  isIndexable: boolean;
+}
+
+const knownClassifications = new Set<MarketplaceClassification>(MARKETPLACE_CLASSIFICATIONS);
+
+/**
+ * Compatibility boundary for projection snapshots.
+ *
+ * New writers publish `snapshot.indexability.classification`. Historical,
+ * missing or future values remain visible as `unknown` and are conservatively
+ * non-indexable until the producer publishes a supported classification.
+ */
+export function marketplaceIndexability(snapshot: unknown): MarketplaceIndexability {
+  const value = typeof snapshot === 'object' && snapshot !== null
+    ? (snapshot as any).indexability?.classification
+    : undefined;
+  const classification: MarketplaceClassification = typeof value === 'string'
+    && knownClassifications.has(value as MarketplaceClassification)
+    ? value as MarketplaceClassification
+    : 'unknown';
+  return { classification, isIndexable: classification === 'merchant' || classification === 'demo' };
+}
+
 export const isPublicSlugValue = (v: string) => v.length <= 160 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v);
 
 export interface ProjectionRow {
@@ -87,6 +117,7 @@ export interface PublicProfile {
   socialLinks: { platform: string; url: string }[];
   capabilities: Capability[];
   publishedAt: string;
+  indexability: MarketplaceIndexability;
 }
 
 export function toPublicProfile(row: ProjectionRow): PublicProfile {
@@ -129,5 +160,6 @@ export function toPublicProfile(row: ProjectionRow): PublicProfile {
       .filter((r: any) => r.platform && r.url),
     capabilities: (row.capabilities ?? []).filter((c): c is Capability => c === 'restaurant' || c === 'hotel'),
     publishedAt: new Date(row.delivered_at).toISOString(),
+    indexability: marketplaceIndexability(s),
   };
 }

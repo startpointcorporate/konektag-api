@@ -34,7 +34,13 @@ it('documents the published marketplace listing and facets contract',()=>{
   expect(list.parameters.find((p:any)=>p.name==='sort').schema).toEqual({type:'string',enum:['name','distance'],default:'name'});
   expect(list.parameters.find((p:any)=>p.name==='limit').schema.maximum).toBe(50);
   expect(list.responses['200'].content['application/json'].schema.required).toContain('sort');
+  const listIndexability=list.responses['200'].content['application/json'].schema.properties.items.items.properties.indexability;
+  expect(listIndexability.required).toEqual(['classification','isIndexable']);
+  expect(listIndexability.properties.classification.enum).toEqual(['merchant','test','demo','draft','unknown']);
   expect(list.responses['503'].content['application/json'].schema.properties.error.const).toBe('PROJECTION_UNAVAILABLE');
+  const detail=paths['/api/public/marketplace/merchants/{slug}'].get;
+  expect(detail.responses['200'].content['application/json'].schema.required).toContain('indexability');
+  expect(detail.responses['200'].content['application/json'].schema.properties.indexability).toEqual(listIndexability);
   expect(paths['/api/public/marketplace/facets'].get.responses['200'].content['application/json'].schema.properties.countries.items.properties.cities.items.required).toContain('id');
 });
 
