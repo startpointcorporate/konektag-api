@@ -8,8 +8,8 @@
     "blocked": 1,
     "uncovered": 0,
     "businessUncovered": 347,
-    "executedTests": 3306,
-    "passedTests": 3306
+    "executedTests": 3302,
+    "passedTests": 3302
   },
   "operations": [
     {
