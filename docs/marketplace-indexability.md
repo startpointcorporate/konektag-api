@@ -18,7 +18,7 @@ This field lives in the existing JSONB snapshot, so the API contract requires no
 
 ## Public DTO
 
-Both `GET /api/public/marketplace/merchants` items and `GET /api/public/marketplace/merchants/{slug}` return:
+For snapshots carrying the producer field, both `GET /api/public/marketplace/merchants` items and `GET /api/public/marketplace/merchants/{slug}` return:
 
 ```json
 {
@@ -41,15 +41,17 @@ Both `GET /api/public/marketplace/merchants` items and `GET /api/public/marketpl
 
 ## Compatibility and rollout
 
-The change is response-additive. Historical snapshots without `indexability.classification`, malformed values and future values unknown to this API version all return `unknown` with `isIndexable: false`. Consumers must treat an absent `indexability` object from an older API deployment in the same conservative way. This keeps old producers readable without guessing and lets a producer add the explicit metadata without changing the table schema.
+The field is optional. For a Published snapshot with no indexability key, both public endpoints retain the original wire format and omit the field. The Web verifies public listing membership and a matching successful detail response before indexing this legacy case. This is not a classification as a real merchant. A published unclassified test record cannot be distinguished from any other unclassified record.
+
+A present but null, malformed, unknown or future classification always returns `unknown` with `isIndexable: false`. A partial contract or conflicting classifications must never opt a profile into indexing. No publication state, profile or back-office data is changed.
 
 ## Web consumer tests
 
 The Web integration should cover these cases without matching display text or URLs:
 
-- sitemap includes `merchant` and `demo`, excludes `test`, `draft`, `unknown` and an absent contract;
+- sitemap includes `merchant` and `demo`, excludes `test`, `draft`, `unknown` and inconsistent contracts; matching published-only responses remain eligible;
 - public indexable links use the same allowlist;
-- detail pages emit `robots: index,follow` only for `merchant` and `demo`, otherwise `noindex,follow`;
+- detail pages emit `robots: index,follow` for matching published-only records or confirmed `merchant` and `demo`, otherwise `noindex,follow`;
 - a real merchant whose name/slug contains `test`, `demo`, `recette` or `draft` remains indexable;
 - a legitimate `demo` remains indexable even if its display name resembles a test profile;
 - listing and detail disagreeing on classification is treated conservatively and reported as a contract error.

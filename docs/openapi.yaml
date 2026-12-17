@@ -7630,8 +7630,9 @@ paths:
       tags:
         - public
       description: SELECT-only detail of a Published projection row. indexability uses the same
-        snapshot.indexability.classification contract as the listing. Missing or unsupported classifications map to
-        unknown/non-indexable; no name or slug heuristic is applied.
+        snapshot.indexability.classification contract as the listing. Published snapshots without the indexability field
+        omit it on both endpoints. Present but malformed or unsupported classifications map to unknown/non-indexable; no
+        name or slug heuristic is applied.
       parameters:
         - name: slug
           in: path
@@ -7694,8 +7695,7 @@ paths:
                       confirmation:
                         type: string
                         const: manual
-                required:
-                  - indexability
+                required: []
         "404":
           description: Error or redirect from the migrated handler
           content:
@@ -13064,8 +13064,9 @@ paths:
       tags:
         - public
       description: SELECT-only reader of marketplace_published_establishments, Published rows only. indexability comes
-        exclusively from snapshot.indexability.classification; names and slugs are never classification inputs. Missing
-        or unsupported classifications map to unknown/non-indexable for backward and forward compatibility. All filters
+        exclusively from snapshot.indexability.classification; names and slugs are never classification inputs.
+        Published snapshots without the indexability field omit it on both endpoints. Present but malformed or
+        unsupported classifications map to unknown/non-indexable for backward and forward compatibility. All filters
         combine with AND before pagination. Name uses case/accent-insensitive Unicode normalization, with slug as stable
         tie-breaker. Distance is Haversine (km), ascending, missing coordinates last ordered by name then slug. q
         searches name, descriptions, activities and products/services if exposed by the projection. No typo tolerance.
@@ -13227,7 +13228,6 @@ paths:
                         - slug
                         - name
                         - activities
-                        - indexability
                   total:
                     type: integer
                     minimum: 0

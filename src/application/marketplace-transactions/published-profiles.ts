@@ -117,7 +117,8 @@ export interface PublicProfile {
   socialLinks: { platform: string; url: string }[];
   capabilities: Capability[];
   publishedAt: string;
-  indexability: MarketplaceIndexability;
+  /** Omitted only for published snapshots predating the producer field. */
+  indexability?: MarketplaceIndexability;
 }
 
 export function toPublicProfile(row: ProjectionRow): PublicProfile {
@@ -160,6 +161,8 @@ export function toPublicProfile(row: ProjectionRow): PublicProfile {
       .filter((r: any) => r.platform && r.url),
     capabilities: (row.capabilities ?? []).filter((c): c is Capability => c === 'restaurant' || c === 'hotel'),
     publishedAt: new Date(row.delivered_at).toISOString(),
-    indexability: marketplaceIndexability(s),
+    indexability: row.status === 'Published' && !Object.hasOwn(s, 'indexability')
+      ? undefined
+      : marketplaceIndexability(s),
   };
 }

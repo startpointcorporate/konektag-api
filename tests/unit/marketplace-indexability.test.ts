@@ -42,6 +42,20 @@ describe('Marketplace indexability contract', () => {
     expect(marketplaceIndexability(snapshot)).toEqual({ classification: 'unknown', isIndexable: false });
   });
 
+  it('preserves the published-only wire format when neither projection has metadata', async () => {
+    const row = projection('merchant');
+    const legacy = { ...row, snapshot: { establishment_name: 'Fixture', activities: [] } };
+    const query = vi.fn(async () => ({ rows: [{ total: 1, items: [{ ...legacy, name: 'Fixture', lat: null, lng: null }] }] }));
+    const listing = await publishedMarketplace(query).list({ sort: 'name', page: 1, limit: 24 });
+    for (const profile of [listing.items[0], toPublicProfile(legacy)]) {
+      expect(JSON.parse(JSON.stringify(profile))).not.toHaveProperty('indexability');
+    }
+    for (const indexability of [null, {}, { classification: 'unknown' }, { classification: 'future' }]) {
+      expect(toPublicProfile({ ...row, snapshot: { ...row.snapshot, indexability } }).indexability)
+        .toEqual({ classification: 'unknown', isIndexable: false });
+    }
+  });
+
   it('does not infer classification from false-positive names or slugs', () => {
     expect(toPublicProfile(projection('merchant')).indexability).toEqual({ classification: 'merchant', isIndexable: true });
     expect(toPublicProfile(projection('demo', 'Recette du Marché', 'draft-test-recette')).indexability)
