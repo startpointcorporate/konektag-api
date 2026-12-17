@@ -22,7 +22,7 @@ export const GET = async (ctx: RequestContext, deps?: TransactionDeps): Promise<
       description: p.description, seoTitle: p.seoTitle, seoDescription: p.seoDescription, address: p.address, city: p.city,
       countryCode: p.countryCode, coordinates: p.coordinates, phone: p.phone, email: p.email, website: p.website, logo: p.logo,
       media: p.media, openingHours: p.openingHours, activities: p.activities, socialLinks: p.socialLinks,
-      capabilities: p.capabilities, publishedAt: p.publishedAt,
+      capabilities: p.capabilities, publishedAt: p.publishedAt, indexability: p.indexability,
       reservationRequests: { enabled: requests, confirmation: 'manual' },
     }), { status: 200, headers: CACHED });
   } catch (error) {

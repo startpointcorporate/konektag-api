@@ -60,6 +60,7 @@ export function publishedMarketplace(query: Query) {
      const p = toPublicProfile(row);
      return {slug:p.slug, name:p.name, seoDescription:p.seoDescription, city:p.city, countryCode:p.countryCode,
       activities:p.activities.map(a=>({...a,name:a.name ?? a.code})), coordinates:row.lat === null || row.lng === null ? undefined : {lat:row.lat,lng:row.lng}, logo:p.logo,
+      indexability:p.indexability,
       ...(sort === 'distance' ? {distanceKm:row.distance ?? null} : {})};
     }), total:rows[0].total, page, limit, sort};
    } catch { throw new ProjectionUnavailable(); }

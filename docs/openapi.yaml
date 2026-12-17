@@ -7629,9 +7629,10 @@ paths:
       summary: GET /api/public/marketplace/merchants/{slug}
       tags:
         - public
-      description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. This path is public at the general middleware level; any handler-specific checks
-        still apply.
+      description: SELECT-only detail of a Published projection row. indexability uses the same
+        snapshot.indexability.classification contract as the listing. Published snapshots without the indexability field
+        omit it on both endpoints. Present but malformed or unsupported classifications map to unknown/non-indexable; no
+        name or slug heuristic is applied.
       parameters:
         - name: slug
           in: path
@@ -7668,6 +7669,25 @@ paths:
                   socialLinks: {}
                   capabilities: {}
                   publishedAt: {}
+                  indexability:
+                    type: object
+                    properties:
+                      classification:
+                        type: string
+                        enum:
+                          - merchant
+                          - test
+                          - demo
+                          - draft
+                          - unknown
+                        description: Authoritative projection classification. test includes test and acceptance/recette profiles. unknown is the
+                          compatibility value for absent, invalid or newer producer values.
+                      isIndexable:
+                        type: boolean
+                        description: true only for merchant and legitimate demo classifications; false for test, draft and unknown.
+                    required:
+                      - classification
+                      - isIndexable
                   reservationRequests:
                     type: object
                     properties:
@@ -7675,6 +7695,7 @@ paths:
                       confirmation:
                         type: string
                         const: manual
+                required: []
         "404":
           description: Error or redirect from the migrated handler
           content:
@@ -7693,7 +7714,7 @@ paths:
       x-error-codes:
         - PROFILE_NOT_FOUND
         - PROFILE_NOT_FOUND
-      x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
+      x-response-schema-scope: Explicit indexability contract plus the existing public profile fields.
   /api/public/team/{tenantId}/members:
     get:
       tags: *a50
@@ -13042,11 +13063,14 @@ paths:
       summary: GET /api/public/marketplace/merchants
       tags:
         - public
-      description: SELECT-only reader of marketplace_published_establishments, Published rows only. All filters combine with
-        AND before pagination. Name uses case/accent-insensitive Unicode normalization, with slug as stable tie-breaker.
-        Distance is Haversine (km), ascending, missing coordinates last ordered by name then slug. q searches name,
-        descriptions, activities and products/services if exposed by the projection. No typo tolerance. Empty pages
-        retain the filtered total. No bbox required; map uses the current page.
+      description: SELECT-only reader of marketplace_published_establishments, Published rows only. indexability comes
+        exclusively from snapshot.indexability.classification; names and slugs are never classification inputs.
+        Published snapshots without the indexability field omit it on both endpoints. Present but malformed or
+        unsupported classifications map to unknown/non-indexable for backward and forward compatibility. All filters
+        combine with AND before pagination. Name uses case/accent-insensitive Unicode normalization, with slug as stable
+        tie-breaker. Distance is Haversine (km), ascending, missing coordinates last ordered by name then slug. q
+        searches name, descriptions, activities and products/services if exposed by the projection. No typo tolerance.
+        Empty pages retain the filtered total. No bbox required; map uses the current page.
       parameters:
         - name: q
           in: query
@@ -13176,6 +13200,25 @@ paths:
                               format: uri
                           required:
                             - url
+                        indexability:
+                          type: object
+                          properties:
+                            classification:
+                              type: string
+                              enum:
+                                - merchant
+                                - test
+                                - demo
+                                - draft
+                                - unknown
+                              description: Authoritative projection classification. test includes test and acceptance/recette profiles. unknown is the
+                                compatibility value for absent, invalid or newer producer values.
+                            isIndexable:
+                              type: boolean
+                              description: true only for merchant and legitimate demo classifications; false for test, draft and unknown.
+                          required:
+                            - classification
+                            - isIndexable
                         distanceKm:
                           type:
                             - number
