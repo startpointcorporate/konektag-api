@@ -13,7 +13,7 @@ export const MARKETPLACE_CLASSIFICATIONS = ['merchant', 'test', 'demo', 'draft',
 export type MarketplaceClassification = (typeof MARKETPLACE_CLASSIFICATIONS)[number];
 
 export interface MarketplaceIndexability {
-  /** Authoritative profile class published in the projection snapshot. */
+  /** Authoritative profile class from the API registry. */
   classification: MarketplaceClassification;
   /** Derived only from classification; names and slugs are never inspected. */
   isIndexable: boolean;
@@ -21,21 +21,36 @@ export interface MarketplaceIndexability {
 
 const knownClassifications = new Set<MarketplaceClassification>(MARKETPLACE_CLASSIFICATIONS);
 
-/**
- * Compatibility boundary for projection snapshots.
- *
- * New writers publish `snapshot.indexability.classification`. Historical,
- * missing or future values remain visible as `unknown` and are conservatively
- * non-indexable until the producer publishes a supported classification.
- */
-export function marketplaceIndexability(snapshot: unknown): MarketplaceIndexability {
-  const value = typeof snapshot === 'object' && snapshot !== null
-    ? (snapshot as any).indexability?.classification
-    : undefined;
-  const classification: MarketplaceClassification = typeof value === 'string'
-    && knownClassifications.has(value as MarketplaceClassification)
-    ? value as MarketplaceClassification
-    : 'unknown';
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+export function parseRegistry(raw: string): ReadonlyMap<string, MarketplaceClassification> {
+  const entries = JSON.parse(raw);
+  if (!Array.isArray(entries)) throw new Error('Expected Marketplace registry array');
+  const registry = new Map<string, MarketplaceClassification>();
+  for (const entry of entries) {
+    const id = entry?.establishmentId;
+    if (typeof id !== 'string' || !uuid.test(id) || registry.has(id.toLowerCase())
+        || !knownClassifications.has(entry.classification)) {
+      throw new Error('Invalid or duplicate Marketplace registry entry');
+    }
+    registry.set(id.toLowerCase(), entry.classification);
+  }
+  return registry;
+}
+
+// Deployment configuration is immutable for the lifetime of a worker.
+function loadRegistry() {
+  try {
+    return parseRegistry(process.env.MARKETPLACE_INDEXABILITY_JSON ?? '[]');
+  } catch {
+    console.error('Invalid MARKETPLACE_INDEXABILITY_JSON, disabling Marketplace indexation');
+    return new Map<string, MarketplaceClassification>();
+  }
+}
+const registry = loadRegistry();
+
+export function marketplaceIndexability(id: string): MarketplaceIndexability {
+  const classification = registry.get(id.toLowerCase()) ?? 'unknown';
   return { classification, isIndexable: classification === 'merchant' || classification === 'demo' };
 }
 
@@ -118,7 +133,7 @@ export interface PublicProfile {
   capabilities: Capability[];
   publishedAt: string;
   /** Omitted only for published snapshots predating the producer field. */
-  indexability?: MarketplaceIndexability;
+  indexability: MarketplaceIndexability;
 }
 
 export function toPublicProfile(row: ProjectionRow): PublicProfile {
@@ -161,8 +176,6 @@ export function toPublicProfile(row: ProjectionRow): PublicProfile {
       .filter((r: any) => r.platform && r.url),
     capabilities: (row.capabilities ?? []).filter((c): c is Capability => c === 'restaurant' || c === 'hotel'),
     publishedAt: new Date(row.delivered_at).toISOString(),
-    indexability: row.status === 'Published' && !Object.hasOwn(s, 'indexability')
-      ? undefined
-      : marketplaceIndexability(s),
+    indexability: marketplaceIndexability(row.establishment_id),
   };
 }

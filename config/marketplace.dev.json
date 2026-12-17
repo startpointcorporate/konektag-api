@@ -1,0 +1,58 @@
+[
+  {
+    "establishmentId": "f030b83c-3d66-42ce-a56b-efc702d213ca",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "040e5d68-d9df-4927-afc1-5e41de442f81",
+    "classification": "unknown"
+  },
+  {
+    "establishmentId": "42121808-cd84-4db8-95e1-96e5df5e250c",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "1f0b742f-6150-406f-91c9-3bd835ef5995",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "dcfce893-ece0-4a35-8844-54d6c0b27039",
+    "classification": "demo"
+  },
+  {
+    "establishmentId": "4bfaf258-4951-423c-91fc-81786e64351c",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "3aaefc6a-d39c-4504-be83-ae678b7ea19f",
+    "classification": "demo"
+  },
+  {
+    "establishmentId": "a85159bc-2950-41e1-a40d-7727d61eca48",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "a6382b2c-9dea-47ab-a494-6d121d133b5d",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "93de2563-bcb6-41e3-b24b-823eb0c5a087",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "da994259-63b0-4159-8f84-a58f2838c4d3",
+    "classification": "merchant"
+  },
+  {
+    "establishmentId": "62fedd65-d7dd-4006-9712-417f580c3e07",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "d71966aa-d3f4-4f6b-8fb1-b2f5af08b7a7",
+    "classification": "test"
+  },
+  {
+    "establishmentId": "f9854c7d-9d1c-4cae-95b4-f61e8b704ebc",
+    "classification": "test"
+  }
+]
