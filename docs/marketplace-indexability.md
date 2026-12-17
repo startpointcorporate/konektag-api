@@ -1,57 +1,16 @@
-# Marketplace indexability contract
+# Marketplace indexability
 
-## Metadata audit
+The API owns a registry keyed by establishment UUID. Set MARKETPLACE_INDEXABILITY_JSON in the API deployment configuration to a JSON array of objects with establishmentId and classification. The reviewed DEV input is config/marketplace.dev.json. It is never loaded automatically. No code change is needed for subsequent configuration updates.
 
-The public Marketplace listing and detail read `konektag.marketplace_published_establishments`. Its relational columns expose publication state (`Published` or `Unpublished`), identity, slug, version, capabilities and delivery time. The JSON snapshot contains public establishment and merchant fields. None of the existing fields authoritatively distinguishes a real merchant, a test/acceptance profile or a legitimate demonstration. In particular, names, descriptions, sites and slugs are not classification metadata and must not be used as heuristics.
+Use only merchant or demo to permit indexing. test, draft and unknown deny indexing. Missing UUIDs return unknown and false. Duplicate UUIDs, invalid IDs, unknown classes or malformed configuration disable indexing for the entire registry. The API ignores snapshot metadata and never writes to the projection. Republishing or renaming an establishment preserves the decision for its UUID. Review any UUID replacement as a new establishment.
 
-The additive producer contract is:
+## Coordinated rollout
 
-```json
-{
-  "indexability": {
-    "classification": "merchant"
-  }
-}
-```
+1. Confirm an isolated DEV API and its Web API base URL. Never inject DEV configuration into the shared production service. Compare the approved UUIDs with the current published records. Save previous release IDs and deployment configuration.
+2. Deploy the fail-closed Web consumer first. Set MARKETPLACE_INDEXABILITY_JSON from the compact JSON array (jq -c . config/marketplace.dev.json) using deployment configuration management. Roll out the API and restart all workers after each change. Keep the environment value in the persistent deployment specification.
+3. Check all replicas and allow 60 seconds for Web cache expiry. Compare listing and details by UUID against the approved inventory. Expect one merchant, two demos, ten tests and one unknown. Repeat after snapshot replacement. DEV remains noindex. In canonical-mode QA expect exactly three French profile URLs and no English profile URLs in the sitemap. Check Marketplace, trial and draft isolation.
+4. Repeat on staging only after DEV acceptance. Production requires separate approval and its own validated registry.
 
-This field lives in the existing JSONB snapshot, so the API contract requires no database migration, data backfill or write to Frappe/ERPNext.
+## Rollback
 
-## Public DTO
-
-For snapshots carrying the producer field, both `GET /api/public/marketplace/merchants` items and `GET /api/public/marketplace/merchants/{slug}` return:
-
-```json
-{
-  "indexability": {
-    "classification": "merchant",
-    "isIndexable": true
-  }
-}
-```
-
-| Classification | Meaning | `isIndexable` |
-| --- | --- | --- |
-| `merchant` | Real public merchant | `true` |
-| `test` | Test or acceptance/recette profile | `false` |
-| `demo` | Legitimate public commercial demonstration | `true` |
-| `draft` | Draft/non-public profile accidentally present in a published snapshot | `false` |
-| `unknown` | Missing, invalid or newer producer classification | `false` |
-
-`isIndexable` is derived only from the classification. The API never inspects the name or slug. Publication remains an independent boundary: an `Unpublished` projection row is absent from the listing and returns `404` on detail as before.
-
-## Compatibility and rollout
-
-The field is optional. For a Published snapshot with no indexability key, both public endpoints retain the original wire format and omit the field. The Web verifies public listing membership and a matching successful detail response before indexing this legacy case. This is not a classification as a real merchant. A published unclassified test record cannot be distinguished from any other unclassified record.
-
-A present but null, malformed, unknown or future classification always returns `unknown` with `isIndexable: false`. A partial contract or conflicting classifications must never opt a profile into indexing. No publication state, profile or back-office data is changed.
-
-## Web consumer tests
-
-The Web integration should cover these cases without matching display text or URLs:
-
-- sitemap includes `merchant` and `demo`, excludes `test`, `draft`, `unknown` and inconsistent contracts; matching published-only responses remain eligible;
-- public indexable links use the same allowlist;
-- detail pages emit `robots: index,follow` for matching published-only records or confirmed `merchant` and `demo`, otherwise `noindex,follow`;
-- a real merchant whose name/slug contains `test`, `demo`, `recette` or `draft` remains indexable;
-- a legitimate `demo` remains indexable even if its display name resembles a test profile;
-- listing and detail disagreeing on classification is treated conservatively and reported as a contract error.
+Restore the previous validated registry and restart workers. If unavailable, use an empty array to deny indexing. Keep the fail-closed Web version during API rollback. Never restore the legacy Web and legacy API together without an independent noindex guard. Verify list, detail, sitemap, robots, sessions and trial after cache expiry. No snapshot rollback is needed.

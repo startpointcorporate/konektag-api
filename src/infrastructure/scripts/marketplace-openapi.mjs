@@ -5,7 +5,7 @@ export function documentMarketplace(paths) {
  const integer = {type:'integer',minimum:0};
  const object = (properties,required=Object.keys(properties))=>({type:'object',properties,required});
  const array = items=>({type:'array',items});
- const classification={type:'string',enum:['merchant','test','demo','draft','unknown'],description:'Authoritative projection classification. test includes test and acceptance/recette profiles. unknown is the compatibility value for absent, invalid or newer producer values.'};
+ const classification={type:'string',enum:['merchant','test','demo','draft','unknown'],description:'API registry classification by establishment UUID. Missing entries are unknown and non-indexable.'};
  const indexability=object({classification,isIndexable:{type:'boolean',description:'true only for merchant and legitimate demo classifications; false for test, draft and unknown.'}});
  const city = object({id:string,name:string},[]);
  const activity = object({code:string,name:string});
@@ -18,7 +18,7 @@ export function documentMarketplace(paths) {
  const response = (description,schema)=>({description,content:{'application/json':{schema}}});
  const error = code=>object({error:{type:'string',const:code}});
  const list=paths['/api/public/marketplace/merchants'].get;
- list.description='SELECT-only reader of marketplace_published_establishments, Published rows only. indexability comes exclusively from snapshot.indexability.classification; names and slugs are never classification inputs. Published snapshots without the indexability field omit it on both endpoints. Present but malformed or unsupported classifications map to unknown/non-indexable for backward and forward compatibility. All filters combine with AND before pagination. Name uses case/accent-insensitive Unicode normalization, with slug as stable tie-breaker. Distance is Haversine (km), ascending, missing coordinates last ordered by name then slug. q searches name, descriptions, activities and products/services if exposed by the projection. No typo tolerance. Empty pages retain the filtered total. No bbox required; map uses the current page.';
+ list.description='SELECT-only reader of marketplace_published_establishments, Published rows only. API registry by establishment UUID determines indexability. Missing classifications are unknown and non-indexable. All filters combine with AND before pagination. Name uses case/accent-insensitive Unicode normalization, with slug as stable tie-breaker. Distance is Haversine (km), ascending, missing coordinates last ordered by name then slug. q searches name, descriptions, activities and products/services if exposed by the projection. No typo tolerance. Empty pages retain the filtered total. No bbox required; map uses the current page.';
  list.parameters=Object.entries({
   q:{type:'string',maxLength:120},country:{type:'string',pattern:'^[A-Z]{2}$',description:'Valid ISO 3166-1 alpha-2 country code.'},
   city:{type:'string',minLength:1,maxLength:120,description:'Opaque city id from facets; never a city name.'},activity:{type:'string',minLength:1,maxLength:80},
@@ -30,7 +30,7 @@ export function documentMarketplace(paths) {
  list['x-error-codes']=['INVALID_PARAMETERS','PROJECTION_UNAVAILABLE'];
  list['x-response-schema-scope']='Explicit public projection contract.';
  const detail=paths['/api/public/marketplace/merchants/{slug}'].get;
- detail.description='SELECT-only detail of a Published projection row. indexability uses the same snapshot.indexability.classification contract as the listing. Published snapshots without the indexability field omit it on both endpoints. Present but malformed or unsupported classifications map to unknown/non-indexable; no name or slug heuristic is applied.';
+ detail.description='SELECT-only detail of a Published projection row. Same API registry and non-indexable default as listing.';
  const generatedDetail=detail.responses['200'].content['application/json'].schema;
  generatedDetail.properties.indexability=indexability;
  generatedDetail.required=(generatedDetail.required??[]).filter(key=>key!=='indexability');
