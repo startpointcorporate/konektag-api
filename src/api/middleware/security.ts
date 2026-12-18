@@ -44,6 +44,7 @@ const PUBLIC_PREFIXES = [
 ];
 
 const PUBLIC_EXACT_PATHS = [
+  '/api/public/editorial-engagement',
   '/api/pay/payments',
   '/api/webhooks/stripe',
 ];

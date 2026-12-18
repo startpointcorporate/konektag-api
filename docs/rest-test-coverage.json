@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "paths": 349,
-    "operations": 441,
+    "paths": 350,
+    "operations": 443,
     "covered": 94,
-    "partial": 346,
+    "partial": 348,
     "blocked": 1,
     "uncovered": 0,
-    "businessUncovered": 347,
-    "executedTests": 3302,
-    "passedTests": 3302
+    "businessUncovered": 349,
+    "executedTests": 3309,
+    "passedTests": 3309
   },
   "operations": [
     {
@@ -10462,6 +10462,46 @@
       ]
     },
     {
+      "operation": "GET /api/public/editorial-engagement",
+      "domain": "public",
+      "method": "GET",
+      "path": "/api/public/editorial-engagement",
+      "source": "src/api/routes/public/editorial-engagement.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST TRANSPORT GET /api/public/editorial-engagement] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST AUTH GET /api/public/editorial-engagement] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [
+        "tests/unit/editorial-engagement.test.ts"
+      ],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
       "operation": "GET /api/public/marketplace/facets",
       "domain": "public",
       "method": "GET",
@@ -20064,6 +20104,46 @@
         "tests/unit/digital-audit-a03.test.ts"
       ],
       "constraints": []
+    },
+    {
+      "operation": "POST /api/public/editorial-engagement",
+      "domain": "public",
+      "method": "POST",
+      "path": "/api/public/editorial-engagement",
+      "source": "src/api/routes/public/editorial-engagement.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST TRANSPORT POST /api/public/editorial-engagement] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST AUTH POST /api/public/editorial-engagement] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [
+        "tests/unit/editorial-engagement.test.ts"
+      ],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
     },
     {
       "operation": "POST /api/public/forms/contact",
