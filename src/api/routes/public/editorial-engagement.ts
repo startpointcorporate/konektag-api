@@ -37,7 +37,7 @@ const handle: RouteHandler = async ({ request, url }) => {
     const result = write
       ? await pool.query(
           `
-          INSERT INTO editorial_engagement AS e (scope, resource, locale, counts)
+          INSERT INTO konektag.editorial_engagement AS e (scope, resource, locale, counts)
           VALUES ($1, $2, $3, jsonb_build_object($4::text, 1))
           ON CONFLICT (scope, resource, locale) DO UPDATE
           SET counts = e.counts || jsonb_build_object($4::text, COALESCE((e.counts->>$4::text)::bigint, 0) + 1)
@@ -45,7 +45,7 @@ const handle: RouteHandler = async ({ request, url }) => {
           [...key, action],
         )
       : await pool.query(
-          "SELECT counts FROM editorial_engagement WHERE scope=$1 AND resource=$2 AND locale=$3",
+          "SELECT counts FROM konektag.editorial_engagement WHERE scope=$1 AND resource=$2 AND locale=$3",
           key,
         );
     const counts = result.rows[0]?.counts ?? {};
