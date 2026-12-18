@@ -3332,6 +3332,17 @@
     "score": 303
   },
   {
+    "path": "/api/public/editorial-engagement",
+    "file": "src/api/routes/public/editorial-engagement.ts",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "pattern": "^/api/public/editorial-engagement/?$",
+    "keys": [],
+    "score": 303
+  },
+  {
     "path": "/api/public/quotations",
     "file": "src/api/routes/public/quotations/index.ts",
     "methods": [
