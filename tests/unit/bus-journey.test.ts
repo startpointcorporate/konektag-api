@@ -19,7 +19,7 @@ const owner = 'a'.repeat(64);
 const names = ['Alice Test', 'Bob Test', 'Camille Test'];
 describe('sandbox journeys', () => {
   it('routes identical native references to the selected carrier only, tolerates partial downtime', async () => {
-    const p = new SandboxProvider(':memory:');
+    const p = new SandboxProvider(':memory:', Date.now, async () => true);
     const other = new SandboxProvider(':memory:');
     Object.defineProperty(other, 'id', { value: 'other' });
     const registry = new BusProviders([p, other]);
@@ -82,7 +82,7 @@ describe('sandbox journeys', () => {
     expect((await journey('trips')(ctx)).status).toBe(503);
   });
   it('validates the HTTP contract from hold to trip list', async () => {
-    const p = new SandboxProvider(':memory:');
+    const p = new SandboxProvider(':memory:', Date.now, async () => true);
     const r = new BusProviders([p]);
     const call = (op: 'holds' | 'orders' | 'trips', body?: unknown) =>
       journey(
@@ -102,7 +102,7 @@ describe('sandbox journeys', () => {
     const h = await call('holds', { ...q, reference: d[0].reference });
     expect(h.status).toBe(201);
     const hold = (await h.json()) as any;
-    const data = { holdReference: hold.holdReference, passengers: names };
+    const data = { holdReference: hold.holdReference, passengers: names, email: 'guest@example.invalid' };
     const order = (await (await call('orders', data)).json()) as any;
     expect(order.tickets).toHaveLength(3);
     expect(order.departure.totalPrice).toBe(45000);

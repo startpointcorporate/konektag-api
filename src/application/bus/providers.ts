@@ -2,6 +2,7 @@ import {
   BusFailure,
   BusSearchUnavailableError,
   type BusProvider,
+  type Buyer,
   type BusSearchRequest,
   type BusHold,
   type BusOrder,
@@ -64,9 +65,17 @@ export class BusProviders implements BusProvider {
     const [p, key] = this.resolve(ref);
     return externalHold(p.id, await p.hold(owner, q, key, short));
   }
-  async confirm(owner: string, ref: string, names: string[]) {
+  async confirm(owner: string, ref: string, names: string[], buyer?: Buyer) {
     const [p, key] = this.resolve(ref);
-    return externalOrder(p.id, await p.confirm(owner, key, names));
+    return externalOrder(p.id, await p.confirm(owner, key, names, buyer));
+  }
+  async tickets(owner: string, token: string) {
+    const [p, key] = this.resolve(token);
+    return externalOrder(p.id, await p.tickets(owner, key));
+  }
+  async retry(owner: string, ref: string) {
+    const [p, key] = this.resolve(ref);
+    return p.retry(owner, key);
   }
   async trips(owner: string) {
     const { values, partial } = await this.collect((p) => p.trips(owner));

@@ -12046,6 +12046,14 @@ paths:
           schema:
             type: string
             pattern: ^[a-f0-9]{64}$
+        - name: X-Bus-Account
+          in: header
+          required: false
+          schema:
+            type: string
+            enum:
+              - "1"
+          description: Trusted relay only. Bind the ticket link to the signed-in owner.
       responses:
         "200":
           description: Confirm a test order
@@ -12143,6 +12151,12 @@ paths:
                         - reference
                         - passenger
                       additionalProperties: false
+                  emailStatus:
+                    type: string
+                    enum:
+                      - pending
+                      - sent
+                      - failed
                 required:
                   - holdReference
                   - expiresAt
@@ -12200,6 +12214,18 @@ paths:
                   error:
                     type: string
                     minLength: 1
+        "429":
+          description: Mail rate limit
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
         "503":
           description: Provider unavailable
           content:
@@ -12226,6 +12252,10 @@ paths:
                 holdReference:
                   type: string
                   minLength: 1
+                email:
+                  type: string
+                  format: email
+                  description: Account profile email from the relay, or guest buyer contact.
                 passengers:
                   type: array
                   items:
@@ -12236,7 +12266,119 @@ paths:
                   maxItems: 20
               required:
                 - holdReference
+                - email
                 - passengers
+              additionalProperties: false
+  /api/public/bus/retry:
+    post:
+      operationId: post__api_public_bus_retry
+      summary: Retry failed ticket mail
+      tags:
+        - bus
+      description: Only the original owner may retry. The saved recipient and original idempotency key cannot be changed. Only
+        the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. No charge
+        or real issuance.
+      parameters:
+        - name: X-Bus-Owner
+          in: header
+          required: true
+          description: Opaque session or account scope supplied by the trusted relay only.
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Retry failed ticket mail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  emailStatus:
+                    type: string
+                    enum:
+                      - pending
+                      - sent
+                      - failed
+                required:
+                  - emailStatus
+                additionalProperties: false
+        "401":
+          description: Missing session scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "404":
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "410":
+          description: Link expired
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "429":
+          description: Retry limit reached
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "503":
+          description: Provider unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+      security: []
+      x-source: src/api/routes/public/bus/retry.ts
+      x-error-codes: []
+      x-response-schema-scope: Dedicated bus provider contract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                holdReference:
+                  type: string
+                  minLength: 1
+              required:
+                - holdReference
               additionalProperties: false
   /api/public/bus/search:
     get:
@@ -12583,6 +12725,200 @@ paths:
         - BUS_SEARCH_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       x-demo-data: Two fictitious carriers on Pointe-Noire ↔ Brazzaville. References and carrier names contain DEMO/(démo).
+  /api/public/bus/tickets:
+    post:
+      operationId: post__api_public_bus_tickets
+      summary: Open one order from its personal link
+      tags:
+        - bus
+      description: Post the opaque token from the email fragment. An order reference alone grants no access. Signed-in
+        purchases require the same account. Links expire 24 hours after arrival. Only the internal Web Dev relay may
+        access the sandbox. Caller identity is derived from the server session. No charge or real issuance.
+      parameters:
+        - name: X-Bus-Owner
+          in: header
+          required: true
+          description: Opaque session or account scope supplied by the trusted relay only.
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Open one order from its personal link
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  holdReference:
+                    type: string
+                    minLength: 1
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  query:
+                    type: object
+                    required:
+                      - origin
+                      - destination
+                      - date
+                      - travelers
+                    properties:
+                      origin:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                      destination:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                      date:
+                        type: string
+                        format: date
+                      travelers:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                    additionalProperties: false
+                  departure:
+                    type: object
+                    required:
+                      - reference
+                      - carrier
+                      - departureTime
+                      - arrivalTime
+                      - availableSeats
+                      - currency
+                      - totalPrice
+                    properties:
+                      reference:
+                        type: string
+                      carrier:
+                        type: string
+                      departureTime:
+                        type: string
+                        format: date-time
+                      arrivalTime:
+                        type: string
+                        format: date-time
+                      boardingPoint:
+                        type: string
+                      arrivalPoint:
+                        type: string
+                      availableSeats:
+                        type: integer
+                        minimum: 0
+                      currency:
+                        type: string
+                        pattern: ^[A-Z]{3}$
+                      totalPrice:
+                        type: integer
+                        minimum: 0
+                        description: Total for every traveler in the request, in currency units.
+                    additionalProperties: false
+                  orderReference:
+                    type: string
+                    minLength: 1
+                  confirmedAt:
+                    type: string
+                    format: date-time
+                  tickets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        reference:
+                          type: string
+                          minLength: 1
+                        passenger:
+                          type: string
+                          minLength: 1
+                      required:
+                        - reference
+                        - passenger
+                      additionalProperties: false
+                  emailStatus:
+                    type: string
+                    enum:
+                      - pending
+                      - sent
+                      - failed
+                required:
+                  - holdReference
+                  - expiresAt
+                  - query
+                  - departure
+                  - orderReference
+                  - confirmedAt
+                  - tickets
+                additionalProperties: false
+        "401":
+          description: Missing session scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "403":
+          description: Sign in to the purchasing account
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "404":
+          description: Invalid or expired link
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "503":
+          description: Provider unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+      security: []
+      x-source: src/api/routes/public/bus/tickets.ts
+      x-error-codes: []
+      x-response-schema-scope: Dedicated bus provider contract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  minLength: 1
+              required:
+                - token
+              additionalProperties: false
   /api/public/bus/trips:
     get:
       operationId: get__api_public_bus_trips
@@ -12702,6 +13038,12 @@ paths:
                               - reference
                               - passenger
                             additionalProperties: false
+                        emailStatus:
+                          type: string
+                          enum:
+                            - pending
+                            - sent
+                            - failed
                       required:
                         - holdReference
                         - expiresAt
@@ -12805,6 +13147,12 @@ paths:
                               - reference
                               - passenger
                             additionalProperties: false
+                        emailStatus:
+                          type: string
+                          enum:
+                            - pending
+                            - sent
+                            - failed
                       required:
                         - holdReference
                         - expiresAt

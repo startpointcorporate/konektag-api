@@ -79,7 +79,9 @@ function documentJourney(paths) {
   const list=items=>({type:'array',items});
   const hold=object({holdReference:string,expiresAt:instant,query,departure});
   const ticket=object({reference:string,passenger:string});
-  const order=object({...hold.properties,orderReference:string,confirmedAt:instant,tickets:list(ticket)});
+  const delivery={type:'string',enum:['pending','sent','failed']};
+  const fields={...hold.properties,orderReference:string,confirmedAt:instant,tickets:list(ticket)};
+  const order=object({...fields,emailStatus:delivery},Object.keys(fields));
   const content=schema=>({'application/json':{schema:JSON.parse(JSON.stringify(schema))}});
   function describe(name,method,summary,description,input,output,success,errors){
     const op=paths['/api/public/bus/'+name][method];
@@ -98,7 +100,10 @@ function documentJourney(paths) {
   describe('holds','post','Hold seats','Select an opaque search reference. The provider rechecks available seats and calculates the group total. Default sandbox duration 10 min, short duration 5 s.',
     object({...query.properties,reference:string,short:{type:'boolean',default:false},scenario:{type:'string',enum:['success','partial','empty','unavailable']}},[...query.required,'reference']),hold,201,{400:'Invalid selection',404:'Unknown departure',409:'INSUFFICIENT_SEATS'});
   describe('orders','post','Confirm a test order','One passenger name per seat. The hold reference is the idempotency key. A repeat returns the same order and ticket references.',
-    object({holdReference:string,passengers:{...list({type:'string',minLength:2,maxLength:80}),minItems:1,maxItems:20}}),order,200,{400:'Invalid passengers',404:'Unknown hold',410:'HOLD_EXPIRED'});
+    object({holdReference:string,email:{type:'string',format:'email',description:'Account profile email from the relay, or guest buyer contact.'},passengers:{...list({type:'string',minLength:2,maxLength:80}),minItems:1,maxItems:20}}),order,200,{400:'Invalid passengers',404:'Unknown hold',410:'HOLD_EXPIRED',429:'Mail rate limit'});
+  paths['/api/public/bus/orders'].post.parameters.push({name:'X-Bus-Account',in:'header',required:false,schema:{type:'string',enum:['1']},description:'Trusted relay only. Bind the ticket link to the signed-in owner.'});
+  describe('tickets','post','Open one order from its personal link','Post the opaque token from the email fragment. An order reference alone grants no access. Signed-in purchases require the same account. Links expire 24 hours after arrival.',object({token:string}),order,200,{403:'Sign in to the purchasing account',404:'Invalid or expired link'});
+  describe('retry','post','Retry failed ticket mail','Only the original owner may retry. The saved recipient and original idempotency key cannot be changed.',object({holdReference:string}),object({emailStatus:delivery}),200,{404:'Order not found',410:'Link expired',429:'Retry limit reached'});
   describe('trips','get','List my trips','Orders grouped by arrival time. Partial indicates a missing carrier. The sandbox includes a clearly labelled historical example after confirmation.',null,
     object({upcoming:list(order),history:list(order),partial:{type:'boolean'}}),200,{});
 }

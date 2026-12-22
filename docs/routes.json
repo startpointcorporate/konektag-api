@@ -1419,12 +1419,32 @@
     "score": 404
   },
   {
+    "path": "/api/public/bus/retry",
+    "file": "src/api/routes/public/bus/retry.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/public/bus/retry/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
     "path": "/api/public/bus/search",
     "file": "src/api/routes/public/bus/search.ts",
     "methods": [
       "GET"
     ],
     "pattern": "^/api/public/bus/search/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
+    "path": "/api/public/bus/tickets",
+    "file": "src/api/routes/public/bus/tickets.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/public/bus/tickets/?$",
     "keys": [],
     "score": 404
   },

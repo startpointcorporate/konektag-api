@@ -1,3 +1,6 @@
+import { TicketMail } from './ticket-mail.ts';
+import type { sendEmail } from '../../../application/services/resend-service.ts';
+import type { Buyer } from '../../../application/bus/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { DemoBusSearchProvider } from './demo-provider.ts';
@@ -18,10 +21,12 @@ const inventory = (q: BusSearchRequest, departure: string) =>
 export class SandboxProvider implements BusProvider {
   readonly id = 'sandbox';
   private readonly timetable = new DemoBusSearchProvider();
+  private readonly mail: TicketMail;
   private readonly db: DatabaseSync;
   constructor(
     file: string,
     private now = Date.now,
+    send?: typeof sendEmail,
   ) {
     this.db = new DatabaseSync(file);
     this.db.exec(`
@@ -33,6 +38,7 @@ export class SandboxProvider implements BusProvider {
       );
       CREATE INDEX IF NOT EXISTS by_owner ON bookings(owner);
       CREATE INDEX IF NOT EXISTS by_departure ON bookings(departure);`);
+    this.mail = new TicketMail(this.db, this.now, send);
   }
   close() {
     this.db.close();
@@ -86,8 +92,9 @@ export class SandboxProvider implements BusProvider {
       return hold;
     });
   }
-  async confirm(owner: string, hold: string, passengers: string[]) {
-    return this.atomic(() => {
+  async confirm(owner: string, hold: string, passengers: string[], buyer?: Buyer) {
+    let created = false;
+    const result = this.atomic(() => {
       const row = this.db.prepare('SELECT * FROM bookings WHERE reference=? AND owner=?').get(hold, owner);
       if (!row) throw new BusFailure(404, 'HOLD_NOT_FOUND');
       if (row.confirmed) return JSON.parse(String(row.confirmed)) as BusOrder;
@@ -103,8 +110,18 @@ export class SandboxProvider implements BusProvider {
       this.db
         .prepare('UPDATE bookings SET confirmed=?, purge=? WHERE reference=?')
         .run(JSON.stringify(order), Date.parse(data.departure.arrivalTime) + 30 * 86400000, hold);
+      if (buyer) this.mail.enqueue(order, buyer);
+      created = true;
       return order;
     });
+    const status = created && buyer ? await this.mail.deliver(owner, hold, this.id) : this.mail.state(hold);
+    return status ? { ...result, emailStatus: status } : result;
+  }
+  async tickets(owner: string, token: string) {
+    return this.mail.read(owner, token);
+  }
+  async retry(owner: string, hold: string) {
+    return this.mail.deliver(owner, hold, this.id, true);
   }
   async trips(owner: string) {
     const result: BusTrips = { upcoming: [], history: [] };
@@ -114,6 +131,8 @@ export class SandboxProvider implements BusProvider {
       )
       .all(owner, this.now())) {
       const order = JSON.parse(String(row.confirmed)) as BusOrder;
+      const status = this.mail.state(order.holdReference);
+      if (status) order.emailStatus = status;
       (Date.parse(order.departure.arrivalTime) <= this.now() ? result.history : result.upcoming).push(order);
     }
     // A fixed historical fixture for the isolated sandbox, never a real order.

@@ -5,7 +5,10 @@ import { parseRequest } from './routes/public/bus/search.ts';
 
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'private, no-store' } });
-export function journey(operation: 'holds' | 'orders' | 'trips', resolve = providersFor): RouteHandler {
+export function journey(
+  operation: 'holds' | 'orders' | 'trips' | 'tickets' | 'retry',
+  resolve = providersFor,
+): RouteHandler {
   return async (ctx) => {
     const provider = await resolve(ctx.clientAddress);
     if (!provider) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
@@ -16,7 +19,21 @@ export function journey(operation: 'holds' | 'orders' | 'trips', resolve = provi
       const data = await ctx.request.json().catch(() => null);
       if (!data || typeof data !== 'object' || Array.isArray(data))
         throw new BusFailure(400, 'INVALID_REQUEST');
+      if (operation === 'tickets') {
+        if (typeof data.token !== 'string' || Object.keys(data).length !== 1)
+          throw new BusFailure(404, 'TICKETS_NOT_FOUND');
+        return json(await provider.tickets(owner, data.token));
+      }
+      if (operation === 'retry') {
+        if (typeof data.holdReference !== 'string' || Object.keys(data).length !== 1)
+          throw new BusFailure(400, 'INVALID_REQUEST');
+        return json({ emailStatus: await provider.retry(owner, data.holdReference) });
+      }
       if (operation === 'orders') {
+        const account = ctx.request.headers.get('x-bus-account') === '1';
+        const email = typeof data.email === 'string' ? data.email.trim() : '';
+        if (email.length > 254 || !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(email))
+          throw new BusFailure(400, 'INVALID_EMAIL');
         const { holdReference, passengers } = data;
         if (
           typeof holdReference !== 'string' ||
@@ -26,7 +43,7 @@ export function journey(operation: 'holds' | 'orders' | 'trips', resolve = provi
           passengers.some(
             (n) => typeof n !== 'string' || n.trim().length < 2 || n.length > 80 || /[\x00-\x1F]/.test(n),
           ) ||
-          Object.keys(data).some((k) => !['holdReference', 'passengers'].includes(k))
+          Object.keys(data).some((k) => !['holdReference', 'passengers', 'email'].includes(k))
         )
           throw new BusFailure(400, 'INVALID_PASSENGERS');
         return json(
@@ -34,6 +51,7 @@ export function journey(operation: 'holds' | 'orders' | 'trips', resolve = provi
             owner,
             holdReference,
             passengers.map((n: string) => n.trim()),
+            { email, account },
           ),
         );
       }
