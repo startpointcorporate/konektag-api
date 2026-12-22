@@ -5,8 +5,7 @@ import {
   type BusSearchRequest,
   type BusSearchScenario,
 } from '../../../../application/bus/contracts.ts';
-import { BusSearchService } from '../../../../application/bus/search-service.ts';
-import { DemoBusSearchProvider } from '../../../../infrastructure/adapters/bus/demo-provider.ts';
+import type { BusSearchService } from '../../../../application/bus/search-service.ts';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CITY_PATTERN = /^[\p{L}][\p{L}\p{M} .'-]{1,79}$/u;
@@ -50,19 +49,24 @@ function parseRequest(url: URL): BusSearchRequest | Response {
   return { origin, destination, date, travelers, scenario: rawScenario as BusSearchScenario };
 }
 
-export const GET: RouteHandler = async ({ url }) => {
-  const request = parseRequest(url);
-  if (request instanceof Response) return request;
-  if (process.env.BUS_SEARCH_PROVIDER !== 'mock') {
-    return Response.json({ error: 'BUS_SEARCH_UNAVAILABLE', retryable: true, demo: false }, { status: 503 });
-  }
-  try {
-    const response = await new BusSearchService(new DemoBusSearchProvider(), true).search(request);
-    return Response.json(response, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (error) {
-    if (error instanceof BusSearchUnavailableError) {
-      return Response.json({ error: error.code, retryable: true, demo: true }, { status: 503 });
+export function createBusSearchHandler(service?: BusSearchService): RouteHandler {
+  return async ({ url }) => {
+    const request = parseRequest(url);
+    if (request instanceof Response) return request;
+    if (!service) {
+      return Response.json({ error: 'BUS_SEARCH_UNAVAILABLE', retryable: true, demo: false }, { status: 503 });
     }
-    throw error;
-  }
-};
+    try {
+      const response = await service.search(request);
+      return Response.json(response, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      if (error instanceof BusSearchUnavailableError) {
+        return Response.json({ error: error.code, retryable: true, demo: service.demo }, { status: 503 });
+      }
+      throw error;
+    }
+  };
+}
+
+// The public API has no carrier connected yet. Only the isolated preview injects a simulator.
+export const GET: RouteHandler = createBusSearchHandler();

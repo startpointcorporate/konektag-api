@@ -1,7 +1,7 @@
 import type { BusSearchProvider, BusSearchRequest, BusSearchResponse } from './contracts.ts';
 
 export class BusSearchService {
-  constructor(private readonly provider: BusSearchProvider, private readonly demo = false) {}
+  constructor(private readonly provider: BusSearchProvider, readonly demo = false) {}
 
   async search(request: BusSearchRequest): Promise<BusSearchResponse> {
     const result = await this.provider.search(request);
