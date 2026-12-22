@@ -1,6 +1,6 @@
 export const BUS_SEARCH_SCENARIOS = ['success', 'empty', 'partial', 'unavailable'] as const;
 
-export type BusSearchScenario = typeof BUS_SEARCH_SCENARIOS[number];
+export type BusSearchScenario = (typeof BUS_SEARCH_SCENARIOS)[number];
 
 export interface BusSearchRequest {
   origin: string;
@@ -56,7 +56,10 @@ export interface BusHold {
   query: BusRoute;
   departure: BusDeparture;
 }
+export type Buyer = { email: string; account: boolean };
+export type Delivery = 'pending' | 'sent' | 'failed';
 export interface BusOrder extends BusHold {
+  emailStatus?: Delivery;
   orderReference: string;
   confirmedAt: string;
   tickets: Array<{ reference: string; passenger: string }>;
@@ -69,9 +72,16 @@ export interface BusTrips {
 // Each carrier adapter owns its API calls and maps its identifiers to this contract.
 export interface BusProvider extends BusSearchProvider {
   hold(owner: string, request: BusSearchRequest, reference: string, short: boolean): Promise<BusHold>;
-  confirm(owner: string, hold: string, passengers: string[]): Promise<BusOrder>;
+  confirm(owner: string, hold: string, passengers: string[], buyer?: Buyer): Promise<BusOrder>;
+  tickets(owner: string, token: string): Promise<BusOrder>;
+  retry(owner: string, hold: string): Promise<Delivery>;
   trips(owner: string): Promise<BusTrips>;
 }
 export class BusFailure extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code);
+  }
 }

@@ -20,3 +20,11 @@ Le relais calcule un identifiant opaque à partir du sujet de la session connect
 ## Recette
 
 Chercher Pointe-Noire vers Brazzaville pour trois voyageurs à une date future. Les offres initiales sont de 45 000 et 52 500 FCFA. Le départ limité à deux places est exclu. Vérifier les scénarios empty, partial et unavailable. Confirmer avec trois noms fictifs, ouvrir Mes voyages et recharger. Les billets de démonstration sont sans valeur de transport.
+
+## Confirmation par e-mail
+
+La confirmation transmet le contact acheteur à POST /api/public/bus/orders. Le relais Web Dev substitue systématiquement l’adresse du profil authentifié à toute valeur du navigateur pour une session connectée. Le profil invité renseigne son adresse dans le formulaire. L’API vérifie le contact et limite les envois.
+
+L’enregistrement de la commande, des billets et de la demande d’envoi est atomique. Après validation SQLite, le service transactionnel Resend utilise une clé d’idempotence stable par commande. Une nouvelle confirmation restitue la commande et son état sans envoi supplémentaire. Le champ emailStatus distingue pending, sent (accepté par le prestataire) et failed. La relance explicite POST /api/public/bus/retry utilise uniquement le blocage du propriétaire, sans changement de destinataire. Une tentative interrompue devient relançable après une minute. La page Mes voyages montre l’état après rechargement.
+
+Le lien personnel utilise une valeur aléatoire de 32 octets dans le fragment de l’URL, supprimé par la page et transmis dans le corps de POST /api/public/bus/tickets. L’accès invité est limité à la seule commande liée. Pour une commande connectée, le compte doit également correspondre. L’accès expire 24 heures après l’arrivée. La valeur de vérification est une empreinte, et les données de livraison en clair sont supprimées après acceptation. Ne jamais journaliser de corps de requête, de lien personnel ou d’adresse dans les preuves.
