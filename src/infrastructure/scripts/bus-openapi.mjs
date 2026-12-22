@@ -29,10 +29,11 @@ const departure = {
 };
 
 export function documentBusSearch(paths) {
+  documentJourney(paths);
   const operation = paths['/api/public/bus/search']?.get;
   if (!operation) throw new Error('Missing bus search route');
   operation.summary = 'Search bus departures';
-  operation.description = 'Dedicated public bus-search facade. Only the isolated Dev preview and tests serve demonstration data. The central API returns 503 until a carrier is connected. Future carrier integrations implement the provider adapter and call each carrier API directly.';
+  operation.description = 'Dedicated public bus-search facade. Offers are aggregated from registered carriers. Only the internal Web Dev relay has a sandbox provider. Other clients receive 503 until a real carrier is connected. Future carrier integrations implement the provider adapter and call each carrier API directly.';
   operation.security = [];
   operation['x-error-codes'] = ['BUS_SEARCH_UNAVAILABLE'];
   operation.parameters = [
@@ -69,4 +70,35 @@ export function documentBusSearch(paths) {
     },
   };
   operation['x-demo-data'] = 'Two fictitious carriers on Pointe-Noire ↔ Brazzaville. References and carrier names contain DEMO/(démo).';
+}
+
+function documentJourney(paths) {
+  const string={type:'string',minLength:1};
+  const instant={type:'string',format:'date-time'};
+  const object=(properties, required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
+  const list=items=>({type:'array',items});
+  const hold=object({holdReference:string,expiresAt:instant,query,departure});
+  const ticket=object({reference:string,passenger:string});
+  const order=object({...hold.properties,orderReference:string,confirmedAt:instant,tickets:list(ticket)});
+  const content=schema=>({'application/json':{schema:JSON.parse(JSON.stringify(schema))}});
+  function describe(name,method,summary,description,input,output,success,errors){
+    const op=paths['/api/public/bus/'+name][method];
+    op.tags=['bus'];
+    op.summary=summary;
+    op.description=description+' Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. No charge or real issuance.';
+    op.security=[];
+    op.parameters=[{name:'X-Bus-Owner',in:'header',required:true,description:'Opaque session or account scope supplied by the trusted relay only.',schema:{type:'string',pattern:'^[a-f0-9]{64}$'}}];
+    if(input)op.requestBody={required:true,content:content(input)};
+    else delete op.requestBody;
+    op.responses={[success]:{description:summary,content:content(output)}};
+    for(const [status,label] of Object.entries({401:'Missing session scope',503:'Provider unavailable',...errors}))
+      op.responses[status]={description:label,content:content({type:'object',required:['error'],properties:{error:string}})};
+    op['x-response-schema-scope']='Dedicated bus provider contract';
+  }
+  describe('holds','post','Hold seats','Select an opaque search reference. The provider rechecks available seats and calculates the group total. Default sandbox duration 10 min, short duration 5 s.',
+    object({...query.properties,reference:string,short:{type:'boolean',default:false},scenario:{type:'string',enum:['success','partial','empty','unavailable']}},[...query.required,'reference']),hold,201,{400:'Invalid selection',404:'Unknown departure',409:'INSUFFICIENT_SEATS'});
+  describe('orders','post','Confirm a test order','One passenger name per seat. The hold reference is the idempotency key. A repeat returns the same order and ticket references.',
+    object({holdReference:string,passengers:{...list({type:'string',minLength:2,maxLength:80}),minItems:1,maxItems:20}}),order,200,{400:'Invalid passengers',404:'Unknown hold',410:'HOLD_EXPIRED'});
+  describe('trips','get','List my trips','Orders grouped by arrival time. Partial indicates a missing carrier. The sandbox includes a clearly labelled historical example after confirmation.',null,
+    object({upcoming:list(order),history:list(order),partial:{type:'boolean'}}),200,{});
 }

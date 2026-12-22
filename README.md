@@ -83,7 +83,7 @@ Après déploiement de l'image revue, ouvrir `https://<domaine-api-validé>/docs
 
 `docs/openapi.yaml` est la seule spécification publiée. `npm run docs:generate` permet de la régénérer depuis les handlers ; vérifier son diff avant commit. Le build produit seulement le JSON dérivé. Les schémas décrivent les objets littéraux et validations Zod locales détectables ; les champs calculés par les services/SQL restent explicitement non contraints. La spécification ne constitue pas une certification des réponses des ressources externes. Voir les extensions `x-source`, `x-error-codes` et `x-response-schema-scope`.
 
-La façade dédiée de recherche de billets et ses scénarios Dev/test sont décrits dans [docs/bus-search.md](docs/bus-search.md). Seule la prévisualisation Dev utilise le fournisseur simulé.
+La façade dédiée de recherche de billets et ses scénarios Dev/test sont décrits dans [docs/bus-search.md](docs/bus-search.md). Seul le relais Web Dev accède au fournisseur sandbox de l’API centrale.
 
 ## Images et K3s
 

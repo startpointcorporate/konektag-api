@@ -5,7 +5,7 @@ import {
   type BusSearchRequest,
   type BusSearchScenario,
 } from '../../../../application/bus/contracts.ts';
-import type { BusSearchService } from '../../../../application/bus/search-service.ts';
+import { BusSearchService } from '../../../../application/bus/search-service.ts';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CITY_PATTERN = /^[\p{L}][\p{L}\p{M} .'-]{1,79}$/u;
@@ -22,7 +22,7 @@ function validDate(value: string) {
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
 }
 
-function parseRequest(url: URL): BusSearchRequest | Response {
+export function parseRequest(url: URL): BusSearchRequest | Response {
   const unknown = [...url.searchParams.keys()].filter(key => !allowedParameters.has(key));
   const fields: Record<string, string> = {};
   if (unknown.length) fields.query = `Unknown parameter: ${unknown[0]}`;
@@ -68,5 +68,10 @@ export function createBusSearchHandler(service?: BusSearchService): RouteHandler
   };
 }
 
-// The public API has no carrier connected yet. Only the isolated preview injects a simulator.
-export const GET: RouteHandler = createBusSearchHandler();
+import { providersFor } from '../../../../infrastructure/adapters/bus/registry.ts';
+export const GET:RouteHandler=async ctx=>{
+  const providers=await providersFor(ctx.clientAddress);
+  const response=await createBusSearchHandler(providers?new BusSearchService(providers,true):undefined)(ctx);
+  response.headers.set('cache-control','private, no-store');
+  return response;
+}

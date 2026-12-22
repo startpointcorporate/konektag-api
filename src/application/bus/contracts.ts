@@ -48,3 +48,30 @@ export interface BusSearchResponse {
 export class BusSearchUnavailableError extends Error {
   readonly code = 'BUS_SEARCH_UNAVAILABLE';
 }
+
+export type BusRoute = Omit<BusSearchRequest, 'scenario'>;
+export interface BusHold {
+  holdReference: string;
+  expiresAt: string;
+  query: BusRoute;
+  departure: BusDeparture;
+}
+export interface BusOrder extends BusHold {
+  orderReference: string;
+  confirmedAt: string;
+  tickets: Array<{ reference: string; passenger: string }>;
+}
+export interface BusTrips {
+  upcoming: BusOrder[];
+  history: BusOrder[];
+}
+
+// Each carrier adapter owns its API calls and maps its identifiers to this contract.
+export interface BusProvider extends BusSearchProvider {
+  hold(owner: string, request: BusSearchRequest, reference: string, short: boolean): Promise<BusHold>;
+  confirm(owner: string, hold: string, passengers: string[]): Promise<BusOrder>;
+  trips(owner: string): Promise<BusTrips>;
+}
+export class BusFailure extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
