@@ -126,6 +126,7 @@ export const routes = [
   { path: "/api/pay/payments/confirm", pattern: new RegExp("^/api/pay/payments/confirm/?$"), keys: [], methods: ["GET"], load: () => import("./routes/pay/payments/confirm") },
   { path: "/api/pay/points/value", pattern: new RegExp("^/api/pay/points/value/?$"), keys: [], methods: ["GET","POST"], load: () => import("./routes/pay/points/value") },
   { path: "/api/public/bookings/availability", pattern: new RegExp("^/api/public/bookings/availability/?$"), keys: [], methods: ["GET"], load: () => import("./routes/public/bookings/availability") },
+  { path: "/api/public/bus/search", pattern: new RegExp("^/api/public/bus/search/?$"), keys: [], methods: ["GET"], load: () => import("./routes/public/bus/search") },
   { path: "/api/public/catalog/items", pattern: new RegExp("^/api/public/catalog/items/?$"), keys: [], methods: ["GET"], load: () => import("./routes/public/catalog/items/index") },
   { path: "/api/public/forms/contact", pattern: new RegExp("^/api/public/forms/contact/?$"), keys: [], methods: ["POST"], load: () => import("./routes/public/forms/contact") },
   { path: "/api/public/forms/optin", pattern: new RegExp("^/api/public/forms/optin/?$"), keys: [], methods: ["POST"], load: () => import("./routes/public/forms/optin/index") },
