@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "paths": 350,
-    "operations": 443,
+    "paths": 351,
+    "operations": 444,
     "covered": 94,
-    "partial": 348,
+    "partial": 349,
     "blocked": 1,
     "uncovered": 0,
-    "businessUncovered": 349,
-    "executedTests": 3309,
-    "passedTests": 3309
+    "businessUncovered": 350,
+    "executedTests": 3317,
+    "passedTests": 3317
   },
   "operations": [
     {
@@ -10084,6 +10084,46 @@
       ],
       "candidates": [
         "tests/unit/cpm-public-catalogue.test.ts"
+      ],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
+      "operation": "GET /api/public/bus/search",
+      "domain": "public",
+      "method": "GET",
+      "path": "/api/public/bus/search",
+      "source": "src/api/routes/public/bus/search.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST TRANSPORT GET /api/public/bus/search] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST AUTH GET /api/public/bus/search] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [
+        "tests/unit/bus-search.test.ts"
       ],
       "constraints": [
         "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."

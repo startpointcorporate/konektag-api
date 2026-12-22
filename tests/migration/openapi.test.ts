@@ -11,7 +11,17 @@ it('documents every exported REST operation without inventing routes',()=>{
     const operation=spec.paths[r.path][method.toLowerCase()];expect(operation).toBeDefined();ids.push(operation.operationId);
     for(const key of r.keys)expect(operation.parameters).toContainEqual(expect.objectContaining({name:key,in:'path',required:true}));
   }
-  expect(new Set(ids).size).toBe(443);
+  expect(new Set(ids).size).toBe(444);
+});
+
+it('publishes the dedicated bus-search contract and demo scenarios',()=>{
+  const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
+  const search=paths['/api/public/bus/search'].get;
+  expect(search.security).toEqual([]);
+  expect(search.parameters.filter((parameter:any)=>parameter.required).map((parameter:any)=>parameter.name)).toEqual(['origin','destination','date','travelers']);
+  expect(search.parameters.find((parameter:any)=>parameter.name==='scenario').schema.enum).toEqual(['success','empty','partial','unavailable']);
+  expect(search.responses['200'].content['application/json'].schema.oneOf.map((schema:any)=>schema.properties.status.const)).toEqual(['success','empty','partial']);
+  expect(search.responses['503'].content['application/json'].schema.properties.error.const).toBe('BUS_SEARCH_UNAVAILABLE');
 });
 
 it('documents Keycloak OAuth2 authorization code for Swagger without replacing existing schemes',()=>{

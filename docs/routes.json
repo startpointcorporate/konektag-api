@@ -1399,6 +1399,16 @@
     "score": 404
   },
   {
+    "path": "/api/public/bus/search",
+    "file": "src/api/routes/public/bus/search.ts",
+    "methods": [
+      "GET"
+    ],
+    "pattern": "^/api/public/bus/search/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
     "path": "/api/public/catalog/items",
     "file": "src/api/routes/public/catalog/items/index.ts",
     "methods": [

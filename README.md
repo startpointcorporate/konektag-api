@@ -83,6 +83,8 @@ Après déploiement de l'image revue, ouvrir `https://<domaine-api-validé>/docs
 
 `docs/openapi.yaml` est la seule spécification publiée. `npm run docs:generate` permet de la régénérer depuis les handlers ; vérifier son diff avant commit. Le build produit seulement le JSON dérivé. Les schémas décrivent les objets littéraux et validations Zod locales détectables ; les champs calculés par les services/SQL restent explicitement non contraints. La spécification ne constitue pas une certification des réponses des ressources externes. Voir les extensions `x-source`, `x-error-codes` et `x-response-schema-scope`.
 
+La façade dédiée de recherche de billets et ses scénarios Dev/test sont décrits dans [docs/bus-search.md](docs/bus-search.md). Le fournisseur de démonstration reste désactivé tant que `BUS_SEARCH_PROVIDER=mock` n'est pas configuré explicitement.
+
 ## Images et K3s
 
 Tous les Dockerfiles, chart Helm et scripts sont sous `src/infrastructure`. Aucun PostgreSQL, Valkey, ERPNext, Keycloak, Postiz, Mautic ou système d'observabilité n'est réinstallé. Aucune migration de schéma n'est lancée automatiquement. Les Secrets et volumes OAuth doivent déjà exister.
