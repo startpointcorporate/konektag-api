@@ -32,8 +32,9 @@ export function documentBusSearch(paths) {
   const operation = paths['/api/public/bus/search']?.get;
   if (!operation) throw new Error('Missing bus search route');
   operation.summary = 'Search bus departures';
-  operation.description = 'Dedicated public bus-search facade. On Dev/test, BUS_SEARCH_PROVIDER=mock enables clearly identified demonstration data. Future carrier integrations implement the provider adapter and call each carrier API directly.';
+  operation.description = 'Dedicated public bus-search facade. Only the isolated Dev preview and tests serve demonstration data. The central API returns 503 until a carrier is connected. Future carrier integrations implement the provider adapter and call each carrier API directly.';
   operation.security = [];
+  operation['x-error-codes'] = ['BUS_SEARCH_UNAVAILABLE'];
   operation.parameters = [
     { name: 'origin', in: 'query', required: true, schema: copy(city) },
     { name: 'destination', in: 'query', required: true, schema: copy(city) },

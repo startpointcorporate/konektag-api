@@ -11828,9 +11828,9 @@ paths:
       summary: Search bus departures
       tags:
         - public
-      description: Dedicated public bus-search facade. On Dev/test, BUS_SEARCH_PROVIDER=mock enables clearly identified
-        demonstration data. Future carrier integrations implement the provider adapter and call each carrier API
-        directly.
+      description: Dedicated public bus-search facade. Only the isolated Dev preview and tests serve demonstration data. The
+        central API returns 503 until a carrier is connected. Future carrier integrations implement the provider adapter
+        and call each carrier API directly.
       parameters:
         - name: origin
           in: query

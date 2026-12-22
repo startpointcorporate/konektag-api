@@ -9,9 +9,6 @@
   "API_PUBLIC_URL": [
     "src/api/server.ts"
   ],
-  "BUS_SEARCH_PROVIDER": [
-    "src/api/routes/public/bus/search.ts"
-  ],
   "COMMUNICATION_UNSUBSCRIBE_SECRET": [
     "src/api/routes/communication/unsubscribe/[channel].ts"
   ],

@@ -7,11 +7,8 @@ voyageurs sont exclus avant la réponse.
 
 ## Fournisseur de démonstration
 
-Le fournisseur simulé est désactivé par défaut. Il est activé uniquement sur Dev et en test avec :
-
-```text
-BUS_SEARCH_PROVIDER=mock
-```
+L’API centrale renvoie HTTP 503 avec `BUS_SEARCH_UNAVAILABLE` et `demo: false` tant qu’aucun transporteur réel n’est connecté. Aucun paramètre de requête ne peut y activer la simulation.
+La prévisualisation Dev et les tests injectent explicitement le fournisseur de démonstration à la création du gestionnaire.
 
 Les données simulées sont identifiables par `demo: true`, les références `DEMO-*` et le suffixe
 `(démo)` des transporteurs. Elles couvrent Pointe-Noire ↔ Brazzaville avec Équateur Express et

@@ -1,19 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { GET } from '../../src/api/routes/public/bus/search.ts';
+import { describe, expect, it } from 'vitest';
+import { GET, createBusSearchHandler } from '../../src/api/routes/public/bus/search.ts';
+import { BusSearchService } from '../../src/application/bus/search-service.ts';
+import { DemoBusSearchProvider } from '../../src/infrastructure/adapters/bus/demo-provider.ts';
 
-const originalProvider = process.env.BUS_SEARCH_PROVIDER;
-afterEach(() => {
-  if (originalProvider === undefined) delete process.env.BUS_SEARCH_PROVIDER;
-  else process.env.BUS_SEARCH_PROVIDER = originalProvider;
-});
+const preview = createBusSearchHandler(new BusSearchService(new DemoBusSearchProvider(), true));
 
-function search(query: string) {
-  return GET({ url: new URL(`https://api.test/api/public/bus/search?${query}`) } as any);
+function search(query: string, handler = preview) {
+  return handler({ url: new URL(`https://api.test/api/public/bus/search?${query}`) } as any);
 }
 
 describe('bus search facade', () => {
   it('returns two demo carriers, group totals, and filters insufficient availability', async () => {
-    process.env.BUS_SEARCH_PROVIDER = 'mock';
     const response = await search('origin=Pointe-Noire&destination=Brazzaville&date=2099-12-24&travelers=3');
     expect(response.status).toBe(200);
     const body = await response.json() as any;
@@ -25,7 +22,6 @@ describe('bus search facade', () => {
   });
 
   it('provides reproducible empty and partial demo responses', async () => {
-    process.env.BUS_SEARCH_PROVIDER = 'mock';
     const empty = await (await search('origin=Pointe-Noire&destination=Brazzaville&date=2099-12-24&travelers=3&scenario=empty')).json() as any;
     expect(empty).toMatchObject({ status: 'empty', departures: [] });
     const partial = await (await search('origin=Brazzaville&destination=Pointe-Noire&date=2099-12-24&travelers=3&scenario=partial')).json() as any;
@@ -34,19 +30,16 @@ describe('bus search facade', () => {
     expect(partial.departures[0]).not.toHaveProperty('boardingPoint');
   });
 
-  it('returns 503 for the unavailable scenario and when mock mode is disabled', async () => {
-    process.env.BUS_SEARCH_PROVIDER = 'mock';
+  it('returns 503 for the unavailable scenario and on the central API', async () => {
     const unavailable = await search('origin=Pointe-Noire&destination=Brazzaville&date=2099-12-24&travelers=3&scenario=unavailable');
     expect(unavailable.status).toBe(503);
     expect(await unavailable.json()).toMatchObject({ error: 'BUS_SEARCH_UNAVAILABLE', demo: true });
-    delete process.env.BUS_SEARCH_PROVIDER;
-    const disabled = await search('origin=Pointe-Noire&destination=Brazzaville&date=2099-12-24&travelers=3');
+    const disabled = await search('origin=Pointe-Noire&destination=Brazzaville&date=2099-12-24&travelers=3&scenario=success', GET);
     expect(disabled.status).toBe(503);
-    expect(await disabled.json()).toMatchObject({ error: 'BUS_SEARCH_UNAVAILABLE', demo: false });
+    expect(await disabled.json()).toEqual({ error: 'BUS_SEARCH_UNAVAILABLE', retryable: true, demo: false });
   });
 
   it('rejects invalid and unknown input', async () => {
-    process.env.BUS_SEARCH_PROVIDER = 'mock';
     const response = await search('origin=x&destination=x&date=nope&travelers=0&extra=1');
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: 'INVALID_BUS_SEARCH', fields: {
@@ -55,7 +48,6 @@ describe('bus search facade', () => {
   });
 
   it('rejects impossible and past dates', async () => {
-    process.env.BUS_SEARCH_PROVIDER = 'mock';
     const impossible = await search('origin=Pointe-Noire&destination=Brazzaville&date=2099-02-31&travelers=3');
     expect(impossible.status).toBe(400);
     const past = await search('origin=Pointe-Noire&destination=Brazzaville&date=2000-01-01&travelers=3');
