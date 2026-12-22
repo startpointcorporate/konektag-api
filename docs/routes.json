@@ -1399,12 +1399,42 @@
     "score": 404
   },
   {
+    "path": "/api/public/bus/holds",
+    "file": "src/api/routes/public/bus/holds.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/public/bus/holds/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
+    "path": "/api/public/bus/orders",
+    "file": "src/api/routes/public/bus/orders.ts",
+    "methods": [
+      "POST"
+    ],
+    "pattern": "^/api/public/bus/orders/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
     "path": "/api/public/bus/search",
     "file": "src/api/routes/public/bus/search.ts",
     "methods": [
       "GET"
     ],
     "pattern": "^/api/public/bus/search/?$",
+    "keys": [],
+    "score": 404
+  },
+  {
+    "path": "/api/public/bus/trips",
+    "file": "src/api/routes/public/bus/trips.ts",
+    "methods": [
+      "GET"
+    ],
+    "pattern": "^/api/public/bus/trips/?$",
     "keys": [],
     "score": 404
   },

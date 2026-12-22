@@ -5,9 +5,9 @@ import { routes } from '../../src/api/registry';
 
 describe('HTTP extraction',()=>{
   it('registers all source route methods with unique paths',()=>{
-    expect(routes).toHaveLength(351);
-    expect(routes.reduce((sum,r)=>sum+r.methods.length,0)).toBe(444);
-    expect(new Set(routes.map(r=>r.path)).size).toBe(351);
+    expect(routes).toHaveLength(354);
+    expect(routes.reduce((sum,r)=>sum+r.methods.length,0)).toBe(447);
+    expect(new Set(routes.map(r=>r.path)).size).toBe(354);
   });
   it('extracts decoded dynamic parameters before authorization',async()=>{
     const middleware=vi.fn(async ctx=>Response.json(ctx.params));

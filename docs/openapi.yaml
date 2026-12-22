@@ -11822,15 +11822,431 @@ paths:
                 properties:
                   error:
                     type: string
+  /api/public/bus/holds:
+    post:
+      operationId: post__api_public_bus_holds
+      summary: Hold seats
+      tags:
+        - bus
+      description: Select an opaque search reference. The provider rechecks available seats and calculates the group total.
+        Default sandbox duration 10 min, short duration 5 s. Only the internal Web Dev relay may access the sandbox.
+        Caller identity is derived from the server session. No charge or real issuance.
+      parameters:
+        - name: X-Bus-Owner
+          in: header
+          required: true
+          description: Opaque session or account scope supplied by the trusted relay only.
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        "201":
+          description: Hold seats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  holdReference:
+                    type: string
+                    minLength: 1
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  query:
+                    type: object
+                    required:
+                      - origin
+                      - destination
+                      - date
+                      - travelers
+                    properties:
+                      origin:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                      destination:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                      date:
+                        type: string
+                        format: date
+                      travelers:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                    additionalProperties: false
+                  departure:
+                    type: object
+                    required:
+                      - reference
+                      - carrier
+                      - departureTime
+                      - arrivalTime
+                      - availableSeats
+                      - currency
+                      - totalPrice
+                    properties:
+                      reference:
+                        type: string
+                      carrier:
+                        type: string
+                      departureTime:
+                        type: string
+                        format: date-time
+                      arrivalTime:
+                        type: string
+                        format: date-time
+                      boardingPoint:
+                        type: string
+                      arrivalPoint:
+                        type: string
+                      availableSeats:
+                        type: integer
+                        minimum: 0
+                      currency:
+                        type: string
+                        pattern: ^[A-Z]{3}$
+                      totalPrice:
+                        type: integer
+                        minimum: 0
+                        description: Total for every traveler in the request, in currency units.
+                    additionalProperties: false
+                required:
+                  - holdReference
+                  - expiresAt
+                  - query
+                  - departure
+                additionalProperties: false
+        "400":
+          description: Invalid selection
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "401":
+          description: Missing session scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "404":
+          description: Unknown departure
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "409":
+          description: INSUFFICIENT_SEATS
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "503":
+          description: Provider unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+      security: []
+      x-source: src/api/routes/public/bus/holds.ts
+      x-error-codes: []
+      x-response-schema-scope: Dedicated bus provider contract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                origin:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                  pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                destination:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                  pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                date:
+                  type: string
+                  format: date
+                travelers:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                reference:
+                  type: string
+                  minLength: 1
+                short:
+                  type: boolean
+                  default: false
+                scenario:
+                  type: string
+                  enum:
+                    - success
+                    - partial
+                    - empty
+                    - unavailable
+              required:
+                - origin
+                - destination
+                - date
+                - travelers
+                - reference
+              additionalProperties: false
+  /api/public/bus/orders:
+    post:
+      operationId: post__api_public_bus_orders
+      summary: Confirm a test order
+      tags:
+        - bus
+      description: One passenger name per seat. The hold reference is the idempotency key. A repeat returns the same order and
+        ticket references. Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the
+        server session. No charge or real issuance.
+      parameters:
+        - name: X-Bus-Owner
+          in: header
+          required: true
+          description: Opaque session or account scope supplied by the trusted relay only.
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Confirm a test order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  holdReference:
+                    type: string
+                    minLength: 1
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  query:
+                    type: object
+                    required:
+                      - origin
+                      - destination
+                      - date
+                      - travelers
+                    properties:
+                      origin:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                      destination:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                      date:
+                        type: string
+                        format: date
+                      travelers:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                    additionalProperties: false
+                  departure:
+                    type: object
+                    required:
+                      - reference
+                      - carrier
+                      - departureTime
+                      - arrivalTime
+                      - availableSeats
+                      - currency
+                      - totalPrice
+                    properties:
+                      reference:
+                        type: string
+                      carrier:
+                        type: string
+                      departureTime:
+                        type: string
+                        format: date-time
+                      arrivalTime:
+                        type: string
+                        format: date-time
+                      boardingPoint:
+                        type: string
+                      arrivalPoint:
+                        type: string
+                      availableSeats:
+                        type: integer
+                        minimum: 0
+                      currency:
+                        type: string
+                        pattern: ^[A-Z]{3}$
+                      totalPrice:
+                        type: integer
+                        minimum: 0
+                        description: Total for every traveler in the request, in currency units.
+                    additionalProperties: false
+                  orderReference:
+                    type: string
+                    minLength: 1
+                  confirmedAt:
+                    type: string
+                    format: date-time
+                  tickets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        reference:
+                          type: string
+                          minLength: 1
+                        passenger:
+                          type: string
+                          minLength: 1
+                      required:
+                        - reference
+                        - passenger
+                      additionalProperties: false
+                required:
+                  - holdReference
+                  - expiresAt
+                  - query
+                  - departure
+                  - orderReference
+                  - confirmedAt
+                  - tickets
+                additionalProperties: false
+        "400":
+          description: Invalid passengers
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "401":
+          description: Missing session scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "404":
+          description: Unknown hold
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "410":
+          description: HOLD_EXPIRED
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "503":
+          description: Provider unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+      security: []
+      x-source: src/api/routes/public/bus/orders.ts
+      x-error-codes: []
+      x-response-schema-scope: Dedicated bus provider contract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                holdReference:
+                  type: string
+                  minLength: 1
+                passengers:
+                  type: array
+                  items:
+                    type: string
+                    minLength: 2
+                    maxLength: 80
+                  minItems: 1
+                  maxItems: 20
+              required:
+                - holdReference
+                - passengers
+              additionalProperties: false
   /api/public/bus/search:
     get:
       operationId: get__api_public_bus_search
       summary: Search bus departures
       tags:
         - public
-      description: Dedicated public bus-search facade. Only the isolated Dev preview and tests serve demonstration data. The
-        central API returns 503 until a carrier is connected. Future carrier integrations implement the provider adapter
-        and call each carrier API directly.
+      description: Dedicated public bus-search facade. Offers are aggregated from registered carriers. Only the internal Web
+        Dev relay has a sandbox provider. Other clients receive 503 until a real carrier is connected. Future carrier
+        integrations implement the provider adapter and call each carrier API directly.
       parameters:
         - name: origin
           in: query
@@ -12167,6 +12583,272 @@ paths:
         - BUS_SEARCH_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       x-demo-data: Two fictitious carriers on Pointe-Noire ↔ Brazzaville. References and carrier names contain DEMO/(démo).
+  /api/public/bus/trips:
+    get:
+      operationId: get__api_public_bus_trips
+      summary: List my trips
+      tags:
+        - bus
+      description: Orders grouped by arrival time. Partial indicates a missing carrier. The sandbox includes a clearly
+        labelled historical example after confirmation. Only the internal Web Dev relay may access the sandbox. Caller
+        identity is derived from the server session. No charge or real issuance.
+      parameters:
+        - name: X-Bus-Owner
+          in: header
+          required: true
+          description: Opaque session or account scope supplied by the trusted relay only.
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: List my trips
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upcoming:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        holdReference:
+                          type: string
+                          minLength: 1
+                        expiresAt:
+                          type: string
+                          format: date-time
+                        query:
+                          type: object
+                          required:
+                            - origin
+                            - destination
+                            - date
+                            - travelers
+                          properties:
+                            origin:
+                              type: string
+                              minLength: 2
+                              maxLength: 80
+                              pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                            destination:
+                              type: string
+                              minLength: 2
+                              maxLength: 80
+                              pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                            date:
+                              type: string
+                              format: date
+                            travelers:
+                              type: integer
+                              minimum: 1
+                              maximum: 20
+                          additionalProperties: false
+                        departure:
+                          type: object
+                          required:
+                            - reference
+                            - carrier
+                            - departureTime
+                            - arrivalTime
+                            - availableSeats
+                            - currency
+                            - totalPrice
+                          properties:
+                            reference:
+                              type: string
+                            carrier:
+                              type: string
+                            departureTime:
+                              type: string
+                              format: date-time
+                            arrivalTime:
+                              type: string
+                              format: date-time
+                            boardingPoint:
+                              type: string
+                            arrivalPoint:
+                              type: string
+                            availableSeats:
+                              type: integer
+                              minimum: 0
+                            currency:
+                              type: string
+                              pattern: ^[A-Z]{3}$
+                            totalPrice:
+                              type: integer
+                              minimum: 0
+                              description: Total for every traveler in the request, in currency units.
+                          additionalProperties: false
+                        orderReference:
+                          type: string
+                          minLength: 1
+                        confirmedAt:
+                          type: string
+                          format: date-time
+                        tickets:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              reference:
+                                type: string
+                                minLength: 1
+                              passenger:
+                                type: string
+                                minLength: 1
+                            required:
+                              - reference
+                              - passenger
+                            additionalProperties: false
+                      required:
+                        - holdReference
+                        - expiresAt
+                        - query
+                        - departure
+                        - orderReference
+                        - confirmedAt
+                        - tickets
+                      additionalProperties: false
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        holdReference:
+                          type: string
+                          minLength: 1
+                        expiresAt:
+                          type: string
+                          format: date-time
+                        query:
+                          type: object
+                          required:
+                            - origin
+                            - destination
+                            - date
+                            - travelers
+                          properties:
+                            origin:
+                              type: string
+                              minLength: 2
+                              maxLength: 80
+                              pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                            destination:
+                              type: string
+                              minLength: 2
+                              maxLength: 80
+                              pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                            date:
+                              type: string
+                              format: date
+                            travelers:
+                              type: integer
+                              minimum: 1
+                              maximum: 20
+                          additionalProperties: false
+                        departure:
+                          type: object
+                          required:
+                            - reference
+                            - carrier
+                            - departureTime
+                            - arrivalTime
+                            - availableSeats
+                            - currency
+                            - totalPrice
+                          properties:
+                            reference:
+                              type: string
+                            carrier:
+                              type: string
+                            departureTime:
+                              type: string
+                              format: date-time
+                            arrivalTime:
+                              type: string
+                              format: date-time
+                            boardingPoint:
+                              type: string
+                            arrivalPoint:
+                              type: string
+                            availableSeats:
+                              type: integer
+                              minimum: 0
+                            currency:
+                              type: string
+                              pattern: ^[A-Z]{3}$
+                            totalPrice:
+                              type: integer
+                              minimum: 0
+                              description: Total for every traveler in the request, in currency units.
+                          additionalProperties: false
+                        orderReference:
+                          type: string
+                          minLength: 1
+                        confirmedAt:
+                          type: string
+                          format: date-time
+                        tickets:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              reference:
+                                type: string
+                                minLength: 1
+                              passenger:
+                                type: string
+                                minLength: 1
+                            required:
+                              - reference
+                              - passenger
+                            additionalProperties: false
+                      required:
+                        - holdReference
+                        - expiresAt
+                        - query
+                        - departure
+                        - orderReference
+                        - confirmedAt
+                        - tickets
+                      additionalProperties: false
+                  partial:
+                    type: boolean
+                required:
+                  - upcoming
+                  - history
+                  - partial
+                additionalProperties: false
+        "401":
+          description: Missing session scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+        "503":
+          description: Provider unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
+      security: []
+      x-source: src/api/routes/public/bus/trips.ts
+      x-error-codes: []
+      x-response-schema-scope: Dedicated bus provider contract
   /api/public/catalog/items:
     get:
       tags:

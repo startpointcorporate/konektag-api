@@ -1,0 +1,85 @@
+import {
+  BusFailure,
+  BusSearchUnavailableError,
+  type BusProvider,
+  type BusSearchRequest,
+  type BusHold,
+  type BusOrder,
+  type BusTrips,
+} from './contracts.ts';
+
+function externalHold(provider: string, h: BusHold): BusHold {
+  return {
+    ...h,
+    holdReference: provider + '~' + h.holdReference,
+    departure: { ...h.departure, reference: provider + '~' + h.departure.reference },
+  };
+}
+function externalOrder(provider: string, o: BusOrder): BusOrder {
+  return {
+    ...o,
+    ...externalHold(provider, o),
+    orderReference: provider + '~' + o.orderReference,
+    tickets: o.tickets.map((t) => ({ ...t, reference: provider + '~' + t.reference })),
+  };
+}
+
+// Provider references are opaque to the Web. Never fall back to another
+// carrier on a write, even if its native reference happens to be identical.
+export class BusProviders implements BusProvider {
+  readonly id = 'registry';
+  private readonly providers = new Map<string, BusProvider>();
+  constructor(entries: BusProvider[]) {
+    for (const p of entries) {
+      if (!/^[a-z0-9-]+$/.test(p.id) || this.providers.has(p.id))
+        throw new Error('Invalid or duplicate bus provider');
+      this.providers.set(p.id, p);
+    }
+  }
+  private resolve(reference: string): [BusProvider, string] {
+    const split = reference.indexOf('~');
+    const provider = this.providers.get(reference.slice(0, split));
+    if (split < 1 || !provider || !reference.slice(split + 1)) throw new BusFailure(404, 'UNKNOWN_REFERENCE');
+    return [provider, reference.slice(split + 1)];
+  }
+  private async collect<T>(read: (provider: BusProvider) => Promise<T>) {
+    const results = await Promise.allSettled(
+      [...this.providers.values()].map(async (p) => ({ id: p.id, data: await read(p) })),
+    );
+    const values = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    if (!values.length) throw new BusSearchUnavailableError('No carrier available');
+    return { values, partial: values.length !== results.length };
+  }
+  async search(q: BusSearchRequest) {
+    const { values, partial } = await this.collect((p) => p.search(q));
+    return {
+      departures: values.flatMap(({ id, data }) =>
+        data.departures.map((d) => ({ ...d, reference: id + '~' + d.reference })),
+      ),
+      partial: partial || values.some((v) => v.data.partial),
+      warnings: [...values.flatMap((v) => v.data.warnings), ...(partial ? ['CARRIER_UNAVAILABLE'] : [])],
+    };
+  }
+  async hold(owner: string, q: BusSearchRequest, ref: string, short: boolean) {
+    const [p, key] = this.resolve(ref);
+    return externalHold(p.id, await p.hold(owner, q, key, short));
+  }
+  async confirm(owner: string, ref: string, names: string[]) {
+    const [p, key] = this.resolve(ref);
+    return externalOrder(p.id, await p.confirm(owner, key, names));
+  }
+  async trips(owner: string) {
+    const { values, partial } = await this.collect((p) => p.trips(owner));
+    const orders = (group: keyof BusTrips) =>
+      values.flatMap(({ id, data }) => data[group].map((o) => externalOrder(id, o)));
+    return {
+      upcoming: orders('upcoming').sort((a, b) =>
+        a.departure.departureTime.localeCompare(b.departure.departureTime),
+      ),
+      history: orders('history').sort((a, b) =>
+        b.departure.departureTime.localeCompare(a.departure.departureTime),
+      ),
+      partial,
+    };
+  }
+}
