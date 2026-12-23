@@ -94,7 +94,8 @@ export async function confirmPointsAcquisition(db: PoolClient, input: ConfirmPoi
   await db.query(
     `INSERT INTO konektag.outbox_events(correlation_id,causation_id,aggregate_type,aggregate_id,aggregate_ref,event_type,event_version,payload)
      VALUES($1,$1,'PointsAcquisition',$2,$3,'PointsAcquisitionCompleted',1,$4)`,
-    [crypto.randomUUID(),acq.id,input.orderId,JSON.stringify({orderId:input.orderId,userId:input.userId,partyId,quantity:input.pointsQuantity,transactionId:txId})]);
+    [crypto.randomUUID(),acq.id,input.orderId,JSON.stringify({orderId:input.orderId,userId:input.userId,partyId,quantity:input.pointsQuantity,transactionId:txId,
+      provider: input.provider, confirmedMinor: input.confirmedMinor, currency: input.currency})]);
   await db.query(
     `UPDATE konektag.points_acquisitions SET status='completed',transaction_id=$2,klot_id=$3,completed_at=now(),last_error=NULL WHERE id=$1`,
     [acq.id,txId,klotId]);

@@ -45,6 +45,11 @@ describe('confirmPointsAcquisition', () => {
       regulatoryProfileId: 'profile-id',
     });
 
+    const events = calls.filter(call => call.sql.includes('PointsAcquisitionCompleted'));
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(String(events[0].params[3]))).toMatchObject({
+      provider: 'stripe', confirmedMinor: 6200, currency: 'EUR', quantity: 50, userId: 'user-id',
+    });
     const legs = calls.filter(call => call.sql.includes('INSERT INTO konektag.ledger_entries'));
     expect(legs).toHaveLength(4);
     expect(legs.every(call => call.params[4] === 50)).toBe(true);

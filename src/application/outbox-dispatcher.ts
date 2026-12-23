@@ -1,3 +1,4 @@
+import { deliverStripeRechargeReceipt } from './services/pay/recharge-receipt.ts';
 import { deliverCashReceipt } from './services/cash-receipt-service.ts';
 import pool from '../infrastructure/database/pool.ts';
 import { KeycloakAdapter } from '../infrastructure/adapters/keycloak-adapter.ts';
@@ -427,6 +428,9 @@ async function dispatch(event: any): Promise<void> {
   }
 
   switch (event.event_type) {
+    case 'PointsAcquisitionCompleted':
+      await deliverStripeRechargeReceipt(event.payload, getUserEmail, emailService.send);
+      return;
     case 'DigitalAuditRequested': {
       // A03: the public form has already committed the demand. Deliver only
       // the add-only Mautic tag; absent contacts are not created and are fine.
