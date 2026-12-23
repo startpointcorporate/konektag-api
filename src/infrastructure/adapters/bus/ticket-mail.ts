@@ -116,12 +116,21 @@ export class TicketMail {
     )
       throw new BusFailure(429, 'MAIL_LIMIT');
     if (retry && Number(row.attempts) >= 5) throw new BusFailure(429, 'MAIL_LIMIT');
+    if (retry) {
+      // A retry only requeues the original immutable event. Only the worker sends.
+      this.db
+        .prepare(
+          `UPDATE bus_mail SET status='pending',attempted=? WHERE hold=? AND
+    (status='failed' OR (status IN ('pending','sending') AND coalesce(attempted,created)<?))`,
+        )
+        .run(now, hold, now - 60000);
+      return this.state(hold)!;
+    }
     const claimed = this.db
       .prepare(
-        `UPDATE bus_mail SET status='sending',attempted=?,attempts=attempts+1 WHERE hold=? AND
- (status='pending' OR (?=1 AND (status='failed' OR (status='sending' AND attempted<?))))`,
+        "UPDATE bus_mail SET status='sending',attempted=?,attempts=attempts+1 WHERE hold=? AND status='pending'",
       )
-      .run(now, hold, Number(retry), now - 60000);
+      .run(now, hold);
     if (!claimed.changes) return this.state(hold)!;
     const order: BusOrder = JSON.parse(String(row.confirmed));
     const ref = provider + '~' + order.orderReference;

@@ -26,7 +26,7 @@ export function verified(body: string, sig: string): Receipt {
   const receipt = JSON.parse(body);
   if (!Number.isSafeInteger(receipt.timestamp) || Math.abs(Date.now() - receipt.timestamp) > 300000)
     throw Error('TIMESTAMP');
-  return receipt;
+  return { ...receipt, paidAt: receipt.timestamp };
 }
 export const supplier: Gateway = {
   async open(c) {
@@ -48,10 +48,17 @@ export const supplier: Gateway = {
     throw Error('WEBHOOK_REQUIRED');
   },
 };
+const loadCheckout = () => import('../../../application/services/pay/api-payment-checkout-service.ts');
+let checkoutModule: ReturnType<typeof loadCheckout> | undefined;
+function checkoutService() {
+  return (checkoutModule ??= loadCheckout().catch((error) => {
+    checkoutModule = undefined;
+    throw error;
+  }));
+}
 export const konektag: Gateway = {
   async open(c) {
-    const { apiPaymentCheckoutService } =
-      await import('../../../application/services/pay/api-payment-checkout-service.ts');
+    const { apiPaymentCheckoutService } = await checkoutService();
     const back =
       dev + (c.language === 'en' ? '/en/account/trips/' : '/compte/mes-voyages/') + '?booking=' + c.id;
     const result = await apiPaymentCheckoutService.createOrder({
@@ -73,8 +80,7 @@ export const konektag: Gateway = {
     };
   },
   async read(c, key) {
-    const { apiPaymentCheckoutService } =
-      await import('../../../application/services/pay/api-payment-checkout-service.ts');
+    const { apiPaymentCheckoutService } = await checkoutService();
     const order = await apiPaymentCheckoutService.getOrder(key, { merchantProfileId: c.merchant });
     if (
       order.id !== key ||
@@ -91,6 +97,7 @@ export const konektag: Gateway = {
       ? {
           id: order.merchantTransactionId,
           reference: key,
+          paidAt: Date.parse(String(order.paidAt)),
           amount: Number(order.subtotalAmount),
           currency: order.currency,
         }

@@ -29,7 +29,15 @@ export class SandboxProvider implements BusProvider {
   private readonly timetable = new DemoBusSearchProvider();
   private readonly mail: TicketMail;
   private readonly db: DatabaseSync;
-  readonly engine: Engine<Selection, Offer, BusHold, Input, BusOrder, BusTrips>;
+  readonly engine: Engine<
+    Selection,
+    Offer,
+    BusHold,
+    Input,
+    BusOrder,
+    BusTrips,
+    import('../../../application/bus/contracts.ts').BusProviderResult
+  >;
   constructor(
     file: string,
     private now = Date.now,
@@ -52,7 +60,15 @@ export class SandboxProvider implements BusProvider {
       CREATE INDEX IF NOT EXISTS by_owner ON bookings(owner);
       CREATE INDEX IF NOT EXISTS by_departure ON bookings(departure);`);
     this.mail = new TicketMail(this.db, this.now, send);
-    this.engine = new Engine<Selection, Offer, BusHold, Input, BusOrder, BusTrips>(
+    this.engine = new Engine<
+      Selection,
+      Offer,
+      BusHold,
+      Input,
+      BusOrder,
+      BusTrips,
+      import('../../../application/bus/contracts.ts').BusProviderResult
+    >(
       this.db,
       {
         offers: ({ q }) => this.schedule(q),
@@ -60,11 +76,18 @@ export class SandboxProvider implements BusProvider {
         hold: ({ owner, q, short }, offer) => this.reserve(owner, q, offer.reference, short),
         issue: async (c, { names }) => {
           if (!(await this.ready(c))) return null;
-          const data: BusHold = JSON.parse(
-            String(this.db.prepare('SELECT hold FROM bookings WHERE reference=?').get(c.hold)!.hold),
-          );
+          // Payment can be observed after the hold expired. Never issue over capacity.
+          const inventoryRow = this.db
+            .prepare('SELECT departure,hold FROM bookings WHERE reference=?')
+            .get(c.hold)!;
+          const booked: BusHold = JSON.parse(String(inventoryRow.hold));
+          const original = (
+            await this.timetable.search({ ...booked.query, scenario: 'success' })
+          ).departures.find((d) => d.reference === booked.departure.reference);
+          if (!original || this.used(String(inventoryRow.departure)) > original.availableSeats) return null;
+
           return {
-            ...data,
+            ...booked,
             orderReference: c.id,
             confirmedAt: iso(this.now()),
             tickets: names.map((passenger) => ({ reference: ref('T'), passenger })),
@@ -188,12 +211,25 @@ export class SandboxProvider implements BusProvider {
     await this.engine.webhook(verified(body, sig));
   }
   async process() {
+    this.db
+      .prepare("DELETE FROM purchases WHERE receipt IS NULL AND json_extract(charge,'$.expires')<?")
+      .run(this.now() - 86400000);
+    this.db
+      .prepare(
+        'UPDATE bus_mail SET recipient=NULL,pending_token=NULL WHERE expires<=? AND pending_token IS NOT NULL',
+      )
+      .run(this.now());
+
     for (const row of this.db
-      .prepare('SELECT id,owner,charge,receipt FROM purchases WHERE done IS NULL')
+      .prepare(
+        'SELECT id,owner,charge,receipt FROM purchases WHERE done IS NULL AND (session IS NOT NULL OR receipt IS NOT NULL)',
+      )
       .all()) {
       const c: Charge = JSON.parse(String(row.charge));
-      if (row.receipt || (c.mode === 'konektag' && c.expires > this.now()))
-        await this.resume(String(row.owner), c.id).catch(() => console.warn('Booking retry deferred'));
+      if (row.receipt || (c.mode === 'konektag' && c.expires + 60000 > this.now()))
+        await this.resume(String(row.owner), c.id).catch((error) => {
+          if (error.message !== 'EXPIRED') console.warn('Booking retry deferred');
+        });
     }
     await this.engine.flush(dispatchFrappeProjectionEvent);
   }

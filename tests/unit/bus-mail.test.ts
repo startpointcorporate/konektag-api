@@ -70,6 +70,8 @@ it('keeps orders on failure, retries only explicitly and binds account links to 
   await expect(r.retry('someone', h.holdReference)).rejects.toMatchObject({ status: 404 });
   expect(send).toHaveBeenCalledTimes(1);
   await Promise.all([r.retry(owner, h.holdReference), r.retry(owner, h.holdReference)]);
+  expect(send).toHaveBeenCalledTimes(1);
+  await provider.deliverPending();
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
   const token = send.mock.calls[1][0].html.split('/billets/#')[1].split('"')[0];

@@ -18,7 +18,7 @@ export type Charge = Policy & {
   expires: number;
   language: 'fr' | 'en';
 };
-export type Receipt = { id: string; amount: number; currency: string; reference: string };
+export type Receipt = { id: string; amount: number; currency: string; reference: string; paidAt?: number };
 export type Session = { url: string; key: string };
 export interface Gateway {
   open(c: Charge): Promise<Session>;
@@ -30,8 +30,8 @@ export type Pending = {
   checkoutUrl?: string;
   mode: Policy['mode'];
 };
-export interface Product<Q, O, H, I, D, T> {
-  offers(q: Q): Promise<{ departures: O[]; partial: boolean; warnings: string[] }>;
+export interface Product<Q, O, H, I, D, T, Results> {
+  offers(q: Q): Promise<Results>;
   available(o: O): boolean;
   hold(q: Q, o: O): Promise<H>;
   issue(c: Charge, input: I): Promise<D | null>;
@@ -50,10 +50,10 @@ export function atomic<T>(db: DatabaseSync, fn: () => T) {
     throw e;
   }
 }
-export class Engine<Q, O, H, I, D, T> {
+export class Engine<Q, O, H, I, D, T, Results> {
   constructor(
     private db: DatabaseSync,
-    private product: Product<Q, O, H, I, D, T>,
+    private product: Product<Q, O, H, I, D, T, Results>,
     private gateways: Record<Policy['mode'], Gateway>,
     private now: () => number,
   ) {
@@ -130,7 +130,8 @@ export class Engine<Q, O, H, I, D, T> {
       if (c.mode !== mode || (!row.receipt && !row.session) || (row.receipt && row.receipt !== r.reference))
         throw Error('MISMATCH');
       if (row.receipt) return;
-      if (c.expires <= this.now()) throw Error('EXPIRED');
+      if (!Number.isFinite(r.paidAt ?? this.now()) || c.expires <= (r.paidAt ?? this.now()))
+        throw Error('EXPIRED');
       this.db
         .prepare('UPDATE purchases SET receipt=?,paid=?,session=NULL WHERE id=?')
         .run(r.reference, this.now(), id);
@@ -143,16 +144,24 @@ export class Engine<Q, O, H, I, D, T> {
     if (!row.receipt) this.paid(c.id, r, 'supplier');
     await this.resume(c.id, String(row.owner));
   }
+  private opening = new Map<string, Promise<Session>>();
+  private openOnce(c: Charge, gateway: Gateway) {
+    const active = this.opening.get(c.id);
+    if (active) return active;
+    const request = gateway.open(c).finally(() => this.opening.delete(c.id));
+    this.opening.set(c.id, request);
+    return request;
+  }
   async resume(id: string, owner: string): Promise<Pending | D> {
     const { row, c } = this.load(id);
     if (owner !== row.owner) throw Error('OWNER');
     if (row.done) return this.product.folder(id);
     const pending = { orderReference: id, mode: c.mode };
     if (!row.receipt) {
-      if (c.expires <= this.now()) throw Error('EXPIRED');
+      if (c.expires <= this.now() && (!row.session || c.mode !== 'konektag')) throw Error('EXPIRED');
       const gateway = this.gateways[c.mode];
       if (!row.session) {
-        const session = await gateway.open(c);
+        const session = await this.openOnce(c, gateway);
         this.db
           .prepare('UPDATE purchases SET session=? WHERE id=? AND session IS NULL AND receipt IS NULL')
           .run(JSON.stringify(session), id);
@@ -161,6 +170,7 @@ export class Engine<Q, O, H, I, D, T> {
       if (current.receipt) return this.resume(id, owner);
       const session: Session = JSON.parse(String(current.session));
       const receipt = c.mode === 'konektag' ? await gateway.read(c, session.key) : null;
+      if (!receipt && c.expires <= this.now()) throw Error('EXPIRED');
       if (!receipt) return { ...pending, status: 'awaiting_payment', checkoutUrl: session.url };
       this.paid(id, receipt, 'konektag');
     }

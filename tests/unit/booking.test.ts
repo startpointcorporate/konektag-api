@@ -46,6 +46,7 @@ for (const mode of ['supplier', 'konektag'] as const)
         id: 'checkout-id',
         environment: 'sandbox',
         state: 'pending',
+        paidAt: new Date(now).toISOString(),
         currency: 'XAF',
         subtotalAmount: 45000,
         totalAmount: 45000,
@@ -58,7 +59,9 @@ for (const mode of ['supplier', 'konektag'] as const)
         return { order, checkoutToken: 'fixture' };
       });
       checkout.getOrder.mockImplementation(async () => order);
-      const initial = await start();
+      const [initial, replay] = await Promise.all([start(), start()]);
+      expect(replay).toEqual(initial);
+      if (mode === 'konektag') expect(checkout.createOrder).toHaveBeenCalledTimes(1);
       if (!('status' in initial)) throw Error('premature issuance');
       expect(initial.status).toBe('awaiting_payment');
       expect(new URL(initial.checkoutUrl!).pathname).toBe(
@@ -94,6 +97,7 @@ for (const mode of ['supplier', 'konektag'] as const)
         order.totalAmount = 1;
         await expect(start()).rejects.toThrow('MISMATCH');
         order.totalAmount = 45000;
+        now += 610000;
       }
       expect(await start()).toMatchObject({ status: 'paid_pending_confirmation' });
       await p.deliverPending();
@@ -116,6 +120,13 @@ for (const mode of ['supplier', 'konektag'] as const)
       expect(() => settle(due + 1)).toThrow();
       settle(due);
       settle(due);
+      let unacknowledged = '';
+      await expect(
+        p.engine.flush(async (event) => {
+          unacknowledged = event.event_id;
+          throw Error('offline');
+        }),
+      ).rejects.toThrow('offline');
       const events: FrappeProjectionEvent[] = [];
       const flush = () =>
         p.engine.flush(async (event) => {
@@ -124,6 +135,7 @@ for (const mode of ['supplier', 'konektag'] as const)
       await flush();
       await flush();
       expect(events).toHaveLength(4);
+      expect(events[0].event_id).toBe(unacknowledged);
       expect(events[0].payload).toMatchObject({
         Gross: 45000,
         Commission: 4500,
