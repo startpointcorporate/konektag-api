@@ -319,8 +319,13 @@ describe('Link Pay network collection on PostgreSQL', () => {
     expect(mine.checkoutIntentId).toBeUndefined();
     expect((await resume({ locals: { user: payer }, params: { slug: link.name } } as any)).status).toBe(200);
     const listed = await (await pending({ locals: { user: payer }, url: new URL('http://x/api/account/pending-transactions') } as any)).json();
+    const active = async (account: any) => (await pending({ locals: { user: account },
+      url: new URL('http://x/api/account/pending-transactions?type=payment_link') } as any)).json();
+    expect((await active(payer)).transactions).toMatchObject([{slug:link.name, type:'payment_link', sandbox:false}]);
+    expect((await active(await user('c-' + key().slice(0, 6), 100000))).transactions).toEqual([]);
     expect(listed.transactions).toEqual(expect.arrayContaining([expect.objectContaining({ slug: link.name, label: 'Konektag Congo', type: 'payment_link' })]));
     expect((await payAs(payer, link.name)).status).toBe(201);
+    expect((await active(payer)).transactions).toEqual([]);
     expect((await (await at()).json()).links[0]).toEqual({ status: 'Used' });
   });
 

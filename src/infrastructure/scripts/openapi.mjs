@@ -140,5 +140,9 @@ documentKycAdmin(paths);
 documentAuthMe(paths);
 documentSaasTrial(paths);
 documentBusSearch(paths);
+paths['/api/account/pending-transactions'].get.parameters = [{
+  name: 'type', in: 'query', required: false, schema: { type: 'string', enum: ['payment_link'] },
+  description: 'Read-only list of active Link Pay requests saved by the authenticated payer or issued for their subscription. Returns transactions with slug, label, description, totalAmount in minor units, currency, quantityK, expiresAt and sandbox.'
+}];
 const spec={openapi:'3.1.0',info:{title:'Konektag API',version:'0.1.0',description:'REST contracts migrated from konetag@c25c1ac5d42d0e173b9dec28c950617d109d0530. YAML is the sole specification source; runtime JSON is generated at build time. Unconstrained schemas identify computed fields, not additional capabilities.'},servers:[{url:'/'}],components:{securitySchemes:{session:{type:'apiKey',in:'cookie',name:'konektag_access_token'},userApiKey:{type:'apiKey',in:'header',name:'Authorization',description:'Existing protocol: token <api-key>:<api-secret>. Account roles and scopes remain enforced.'},bearer:{type:'http',scheme:'bearer',description:'Route-specific merchant or internal bearer credential; not interchangeable with a user API key.'},keycloakOAuth:{type:'oauth2',description:'Keycloak user authentication via Authorization Code with PKCE S256; the authenticated user must exist in Konektag.',flows:{authorizationCode:{authorizationUrl:'https://login.konektag.eu/realms/konektag/protocol/openid-connect/auth',tokenUrl:'https://login.konektag.eu/realms/konektag/protocol/openid-connect/token',scopes:{}}}}}},paths};
 await writeFile('docs/openapi.yaml',stringify(spec,{lineWidth:120}));

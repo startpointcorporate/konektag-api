@@ -19298,7 +19298,17 @@ paths:
         - account
       description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
         responses and business rules. Session/API authentication and account restrictions run before the handler.
-      parameters: []
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - payment_link
+          description: Read-only list of active Link Pay requests saved by the authenticated payer or issued for their
+            subscription. Returns transactions with slug, label, description, totalAmount in minor units, currency,
+            quantityK, expiresAt and sandbox.
       responses:
         "200":
           description: Response from the migrated handler

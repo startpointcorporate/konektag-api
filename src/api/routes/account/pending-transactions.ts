@@ -1,13 +1,34 @@
 import type { RouteHandler } from '../../http';
 import pool from '../../../infrastructure/database/pool.ts';
 
-export const GET: RouteHandler = async ({ locals }) => {
+export const GET: RouteHandler = async ({ locals, url }) => {
   const user = locals.user;
   if (!user?.id) {
     return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
   }
 
   try {
+    // Account CTA is a read-only projection, independent of wallet recharge cleanup.
+    if (url?.searchParams.get('type') === 'payment_link') {
+      const { rows } = await pool.query(
+        `SELECT ci.public_id AS slug, nl.beneficiary_name AS label,
+                ci.service_description AS description, ci.currency, ci.amount AS "totalAmount",
+                ci.quantity_k AS "quantityK", ci.expiration AS "expiresAt",
+                'payment_link'::text AS type,
+                (nl.collection_source_type = 'sandbox_booking') AS sandbox
+           FROM konektag.checkout_intents ci
+           JOIN konektag.link_pay_network_links nl ON nl.checkout_intent_id = ci.id
+          WHERE ci.source_type = 'payment_link' AND ci.status = 'ISSUED' AND ci.expiration > now()
+            AND CASE WHEN nl.collection_source_type = 'saas_purchase'
+                     THEN nl.collection_source->>'accountId' = $1::text
+                     ELSE EXISTS (SELECT 1 FROM konektag.pending_link_payments p
+                                   WHERE p.checkout_intent_id = ci.id AND p.payer_user_id = $1::uuid)
+                END
+          ORDER BY ci.expiration, ci.id`,
+        [user.id],
+      );
+      return Response.json({ transactions: rows }, { headers: { 'cache-control': 'private, no-store' } });
+    }
   // Expire only abandoned checkouts: no real provider attempt has been created.
   // Once Stripe/PawaPay/manual has a provider reference, its own lifecycle owns
   // the transaction and we never expire it just because the checkout TTL elapsed.
