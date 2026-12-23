@@ -1,3 +1,4 @@
+import { publishedCity } from './public-city.ts';
 /**
  * Marketplace read (API #24): one published establishment by slug, from the
  * PostgreSQL projection written by konektag_360 (migration 228).
@@ -158,7 +159,8 @@ export function toPublicProfile(row: ProjectionRow): PublicProfile {
     seoTitle: text(m.seo_title, 200),
     seoDescription: text(m.seo_description, 320),
     address: text(s.address, 500),
-    city: s.city_name || s.city_id ? { id: text(s.city_id, 120), name: text(s.city_name, 120), slug: text(s.city_slug, 120) } : undefined,
+    city: publishedCity(s.country_code, s.city_id) ?? (s.city_name || s.city_id
+      ? { id: text(s.city_id, 120), name: text(s.city_name, 120), slug: text(s.city_slug, 120) } : undefined),
     countryCode: typeof s.country_code === 'string' && /^[A-Z]{2}$/.test(s.country_code) ? s.country_code : undefined,
     coordinates: hasCoords ? { lat, lng } : undefined,
     phone: text(m.public_phone, 40),
