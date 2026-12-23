@@ -11841,6 +11841,15 @@ paths:
           schema:
             type: string
             pattern: ^[a-f0-9]{64}$
+        - name: X-Bus-Account
+          in: header
+          required: false
+          schema:
+            type: string
+            enum:
+              - "1"
+          description: Required for renewal. Original account only, for a future departure within the retention window of 24 hours
+            of expiry. Returns refreshed prices and passenger names for review.
       responses:
         "201":
           description: Hold seats
@@ -11917,6 +11926,11 @@ paths:
                         minimum: 0
                         description: Total for every traveler in the request, in currency units.
                     additionalProperties: false
+                  passengers:
+                    type: array
+                    items:
+                      type: string
+                      minLength: 1
                 required:
                   - holdReference
                   - expiresAt
@@ -11992,45 +12006,58 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                origin:
-                  type: string
-                  minLength: 2
-                  maxLength: 80
-                  pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
-                destination:
-                  type: string
-                  minLength: 2
-                  maxLength: 80
-                  pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
-                date:
-                  type: string
-                  format: date
-                travelers:
-                  type: integer
-                  minimum: 1
-                  maximum: 20
-                reference:
-                  type: string
-                  minLength: 1
-                short:
-                  type: boolean
-                  default: false
-                scenario:
-                  type: string
-                  enum:
-                    - success
-                    - partial
-                    - empty
-                    - unavailable
-              required:
-                - origin
-                - destination
-                - date
-                - travelers
-                - reference
-              additionalProperties: false
+              oneOf:
+                - type: object
+                  properties:
+                    renewOrderReference:
+                      type: string
+                      minLength: 1
+                    date:
+                      type: string
+                      format: date
+                      description: A new date is required after departure. Same carrier and local time, subject to availability.
+                  required:
+                    - renewOrderReference
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    origin:
+                      type: string
+                      minLength: 2
+                      maxLength: 80
+                      pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                    destination:
+                      type: string
+                      minLength: 2
+                      maxLength: 80
+                      pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                    date:
+                      type: string
+                      format: date
+                    travelers:
+                      type: integer
+                      minimum: 1
+                      maximum: 20
+                    reference:
+                      type: string
+                      minLength: 1
+                    short:
+                      type: boolean
+                      default: false
+                    scenario:
+                      type: string
+                      enum:
+                        - success
+                        - partial
+                        - empty
+                        - unavailable
+                  required:
+                    - origin
+                    - destination
+                    - date
+                    - travelers
+                    - reference
+                  additionalProperties: false
   /api/public/bus/orders:
     post:
       operationId: post__api_public_bus_orders
@@ -13041,13 +13068,13 @@ paths:
       summary: List my trips
       tags:
         - bus
-      description: Pending includes live holds, unpaid checkouts and paid orders awaiting confirmation, without names or
-        tickets. Closed orders grouped by arrival time. A signed-in Link Pay payer also sees confirmed guest bookings
-        linked to their completed payment by sale ID and transaction ID, independently of the notification address.
-        Guest ticket links remain usable. Partial indicates a missing carrier. The sandbox includes a clearly labelled
-        historical example after confirmation. Only the internal Web Dev relay may access the sandbox. Caller identity
-        is derived from the server session. Link Pay debits the shared Points K balance on confirmation. Tickets are
-        simulated.
+      description: Pending includes live holds, unpaid checkouts and paid orders awaiting confirmation, plus renewable expired
+        orders. Only the original account sees prefilled names on renewed holds. Closed orders grouped by arrival time.
+        A signed-in Link Pay payer also sees confirmed guest bookings linked to their completed payment by sale ID and
+        transaction ID, independently of the notification address. Guest ticket links remain usable. Partial indicates a
+        missing carrier. The sandbox includes a clearly labelled historical example after confirmation. Only the
+        internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Link Pay
+        debits the shared Points K balance on confirmation. Tickets are simulated.
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -13147,9 +13174,15 @@ paths:
                         status:
                           type: string
                           enum:
+                            - expired
                             - awaiting_passengers
                             - awaiting_payment
                             - paid_pending_confirmation
+                        passengers:
+                          type: array
+                          items:
+                            type: string
+                            minLength: 1
                         contactRequired:
                           type: boolean
                         orderReference:

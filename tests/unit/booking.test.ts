@@ -334,3 +334,50 @@ for (const mode of ['supplier', 'konektag'] as const)
       rmSync(dir, { recursive: true });
     }
   });
+
+it('renews expired account purchases once, preserves names and rechecks the offer before payment', async () => {
+  checkout.paid.mockResolvedValue([]);
+  let now = Date.now();
+  const gateway = { open: async () => ({ key:'demo', url:'https://example.test/pay' }), read: async () => null };
+  const p = new SandboxProvider(':memory:', () => now, async () => true, policy, { supplier, konektag: gateway });
+  try {
+    const d = (await p.search(q)).departures[0];
+    const h = await p.hold(owner,q,d.reference,true);
+    const order = await p.checkout(owner,h.holdReference,names,{...buyer,account:true});
+    const id = order.orderReference;
+    await expect(p.renew(owner,id)).rejects.toThrow();
+    now += 6000;
+    expect((await p.trips(owner,true)).pending).toMatchObject([{status:'expired',orderReference:id}]);
+    expect((await p.trips('other',true)).pending).toEqual([]);
+    await expect(p.renew('other',id)).rejects.toThrow();
+    const [a,b] = await Promise.all([p.renew(owner,id),p.renew(owner,id)]);
+    expect(a).toEqual(b);
+    expect(a.passengers).toEqual(names);
+    expect(a.holdReference).not.toBe(h.holdReference);
+    expect((await p.trips(owner,true)).pending).toMatchObject([{status:'awaiting_passengers',passengers:names}]);
+    const next = await p.checkout(owner,a.holdReference,names,{...buyer,account:true});
+    expect(next.orderReference).not.toBe(id);
+    await expect(p.renew(owner,id)).rejects.toThrow();
+    expect((await p.trips(owner,true)).pending).toMatchObject([{status:'awaiting_payment',orderReference:next.orderReference}]);
+  } finally { p.close(); }
+});
+
+it('requires a new date once departure has passed, retaining the same service and passengers', async () => {
+  checkout.paid.mockResolvedValue([]);
+  let now = Date.parse(q.date+'T05:55:00Z');
+  const gateway = { open: async () => ({ key:'demo', url:'https://example.test/pay' }), read: async () => null };
+  const p = new SandboxProvider(':memory:', () => now, async () => true, policy, { supplier, konektag: gateway });
+  try {
+    const d = (await p.search(q)).departures[0];
+    const h = await p.hold(owner,q,d.reference,true);
+    const {orderReference:id} = await p.checkout(owner,h.holdReference,names,{...buyer,account:true});
+    now = Date.parse(d.departureTime);
+    expect((await p.trips(owner,true)).pending).toMatchObject([{status:'expired'}]);
+    await expect(p.renew(owner,id)).rejects.toMatchObject({code:'NEW_DATE_REQUIRED'});
+    await expect(p.renew(owner,id,q.date)).rejects.toMatchObject({code:'NEW_DATE_REQUIRED'});
+    const fresh = await p.renew(owner,id,'2099-12-30');
+    expect(fresh.passengers).toEqual(names);
+    expect(fresh.departure.departureTime).toBe('2099-12-30T07:00:00+01:00');
+    await expect(p.renew(owner,id,'2099-12-31')).rejects.toMatchObject({code:'ORDER_REPLACED'});
+  } finally { p.close(); }
+});

@@ -2,7 +2,7 @@ import { KonektagSiteError, konektagSiteErrorStatus } from '../application/share
 import type { RouteHandler } from './http.ts';
 import { BusFailure, BusSearchUnavailableError } from '../application/bus/contracts.ts';
 import { providersFor } from '../infrastructure/adapters/bus/registry.ts';
-import { parseRequest } from './routes/public/bus/search.ts';
+import { parseRequest, validDate } from './routes/public/bus/search.ts';
 
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'private, no-store' } });
@@ -79,6 +79,12 @@ export function journey(
             },
           ),
         );
+      }
+      if (typeof data.renewOrderReference === 'string' && Object.keys(data).every(k => ['renewOrderReference', 'date'].includes(k))) {
+        if (ctx.request.headers.get('x-bus-account') !== '1') throw new BusFailure(401, 'UNAUTHENTICATED');
+        if (data.date !== undefined && (typeof data.date !== 'string' || !validDate(data.date)))
+          throw new BusFailure(400, 'INVALID_DATE');
+        return json(await provider.renew(owner, data.renewOrderReference, data.date), 201);
       }
       const { reference, short, ...fields } = data;
       if (

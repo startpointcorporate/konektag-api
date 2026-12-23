@@ -64,6 +64,12 @@ export class BusProviders implements BusProvider {
     const [p, key] = this.resolve(ref);
     return externalHold(p.id, await p.hold(owner, q, key, short));
   }
+  async renew(owner: string, order: string, date?: string) {
+    const [p, key] = this.resolve(order);
+    if (!p.renew) throw new BusFailure(404, 'UNKNOWN_REFERENCE');
+    const hold = await p.renew(owner, key, date);
+    return { ...externalHold(p.id, hold), passengers: hold.passengers };
+  }
   private present(id: string, result: BusOrder | import('../booking/engine.ts').Pending) {
     return 'tickets' in result
       ? externalOrder(id, result)
