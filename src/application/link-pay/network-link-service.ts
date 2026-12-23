@@ -73,6 +73,22 @@ const LINK_SELECT = `SELECT ci.*, nl.* FROM konektag.checkout_intents ci
   JOIN konektag.link_pay_network_links nl ON nl.checkout_intent_id = ci.id`;
 
 export const networkLinkService = {
+  // The trusted relay derives the account owner from the Keycloak subject.
+  // Never look up guest orders by email alone or accept a payer supplied by the browser.
+  async paidSandboxBookings(owner: string) {
+    const { rows } = await pool.query<{ booking: string; receipt: string; contact: string }>(
+      `SELECT nl.collection_source->>'orderId' AS booking, t.id AS receipt, u.email_hash AS contact
+         FROM konektag.link_pay_network_links nl
+         JOIN konektag.checkout_intents ci ON ci.id=nl.checkout_intent_id AND ci.status='CONSUMED'
+         JOIN konektag.link_pay_network_transactions t ON t.checkout_intent_id=ci.id
+         JOIN konektag.k_operations k ON k.id=t.k_operation_id AND k.status='completed'
+         JOIN konektag.users u ON u.id=t.payer_user_id AND u.deleted_at IS NULL
+        WHERE nl.collection_source_type='sandbox_booking' AND t.invoice=nl.collection_source->>'orderId'
+          AND encode(sha256(convert_to('bus-v1:user:' || u.keycloak_id::text, 'UTF8')), 'hex')=$1`,
+      [owner]);
+    return rows;
+  },
+
   async sandboxBookingState(slug: string) {
     const { rows: [row] } = await pool.query(
       `SELECT ci.amount, ci.currency, ci.status, ci.expiration, nl.network_site, nl.beneficiary_site,

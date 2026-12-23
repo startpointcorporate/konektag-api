@@ -39,7 +39,7 @@ export interface Product<Q, O, H, I, D, T, Results> {
   issue(c: Charge, input: I): Promise<D | null>;
   save(c: Charge, input: I, documents: D): PurchasePrice;
   folder(id: string): D;
-  history(owner: string): Promise<T>;
+  history(owner: string, account?: boolean): Promise<T>;
 }
 export function atomic<T>(db: DatabaseSync, fn: () => T) {
   db.exec('BEGIN IMMEDIATE');
@@ -73,8 +73,8 @@ export class Engine<Q, O, H, I, D, T, Results> {
     if (!this.product.available(offer)) throw Error('UNAVAILABLE');
     return this.product.hold(q, offer);
   }
-  history(owner: string) {
-    return this.product.history(owner);
+  history(owner: string, account = false) {
+    return this.product.history(owner, account);
   }
   async start(
     owner: string,

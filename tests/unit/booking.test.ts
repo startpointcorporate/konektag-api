@@ -3,7 +3,7 @@ import { recordFrappeSale } from '../../src/application/booking/close.ts';
 import { it, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { supplier, konektag } from '../../src/infrastructure/adapters/bus/payments.ts';
 import { buyer, policy } from './booking-fixture.ts';
@@ -17,9 +17,9 @@ const q = {
 };
 const names = ['Alice', 'Basile', 'Carine'];
 const owner = 'a'.repeat(64);
-const checkout = vi.hoisted(() => ({ terms: vi.fn(), create: vi.fn(), query: vi.fn() }));
+const checkout = vi.hoisted(() => ({ terms: vi.fn(), create: vi.fn(), query: vi.fn(), paid: vi.fn() }));
 vi.mock('../../src/application/link-pay/network-link-service.ts', () => ({
-  networkLinkService: { create: checkout.create, sandboxBookingState: checkout.query },
+  networkLinkService: { create: checkout.create, sandboxBookingState: checkout.query, paidSandboxBookings: checkout.paid },
 }));
 vi.mock('../../src/application/link-pay/frappe-site-routing.ts', () => ({
   beneficiaryTerms: checkout.terms,
@@ -230,6 +230,21 @@ for (const mode of ['supplier', 'konektag'] as const)
       const folder = await p.tickets(mode === 'konektag' ? 'other' : owner, token);
       expect(folder.tickets.map((t) => t.passenger)).toEqual(names);
       expect((await p.trips(owner)).upcoming[0].tickets).toEqual(folder.tickets);
+      const payer = 'b'.repeat(64);
+      const proof = { booking: id, receipt: mode === 'konektag' ? 'test-payment' : receipt.reference,
+        contact: createHash('sha256').update(buyer.email).digest('hex') };
+      checkout.paid.mockImplementation(async subject => subject === payer ? [proof] : []);
+      expect((await p.trips(payer)).upcoming).toHaveLength(0);
+      expect((await p.trips('other', true)).upcoming).toHaveLength(0);
+      checkout.paid.mockResolvedValueOnce([{ ...proof, contact: 'wrong' }]);
+      expect((await p.trips(payer, true)).upcoming).toHaveLength(0);
+      checkout.paid.mockResolvedValueOnce([{ ...proof, receipt: 'wrong' }]);
+      expect((await p.trips(payer, true)).upcoming).toHaveLength(0);
+      p.close();
+      p = open();
+      const linked = await p.trips(payer, true);
+      expect(linked.upcoming).toHaveLength(mode === 'konektag' ? 1 : 0);
+      if (mode === 'konektag') expect(linked.upcoming[0].tickets).toEqual(folder.tickets);
       let unacknowledged = '';
       await expect(
         p.engine.flush(async (event) => {
@@ -282,6 +297,7 @@ for (const mode of ['supplier', 'konektag'] as const)
       p = open();
       now = Date.parse(folder.departure.arrivalTime) + 1;
       expect((await p.trips(owner)).history[0].tickets).toEqual(folder.tickets);
+      if (mode === 'konektag') expect((await p.trips(payer, true)).history[0].tickets).toEqual(folder.tickets);
     } finally {
       p.close();
       vi.unstubAllGlobals();

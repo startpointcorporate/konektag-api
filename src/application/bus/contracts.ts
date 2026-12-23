@@ -84,7 +84,7 @@ export interface BusProvider extends BusSearchProvider {
   confirm(owner: string, hold: string, passengers: string[], buyer?: Buyer): Promise<BusOrder>;
   tickets(owner: string, token: string): Promise<BusOrder>;
   retry(owner: string, hold: string): Promise<Delivery>;
-  trips(owner: string): Promise<BusTrips>;
+  trips(owner: string, account?: boolean): Promise<BusTrips>;
 }
 export class BusFailure extends Error {
   constructor(

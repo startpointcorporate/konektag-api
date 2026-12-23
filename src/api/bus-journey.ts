@@ -16,7 +16,7 @@ export function journey(
     const owner = ctx.request.headers.get('x-bus-owner') || '';
     if (!/^[0-9a-f]{64}$/.test(owner)) return json({ error: 'UNAUTHENTICATED' }, 401);
     try {
-      if (operation === 'trips') return json(await provider.trips(owner));
+      if (operation === 'trips') return json(await provider.trips(owner, ctx.request.headers.get('x-bus-account') === '1'));
       const data = await ctx.request.json().catch(() => null);
       if (!data || typeof data !== 'object' || Array.isArray(data))
         throw new BusFailure(400, 'INVALID_REQUEST');
