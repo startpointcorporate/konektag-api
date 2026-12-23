@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Charge, Gateway, Session } from '../../../application/booking/engine.ts';
+import { escapeHtml } from '../../../application/public-forms/guards.ts';
 import { sendEmail } from '../../../application/services/resend-service.ts';
 
 // The saved checkout session is the queue. Never copy a token or address into the delivery log.
@@ -63,6 +64,9 @@ export class PaymentMail {
         }).format(deadline);
         const link = 'https://dev.konektag.eu' + (fr ? '' : '/en') + '/pay/l/' + payment.slug + '/';
         if (link !== session.url) throw Error('MISMATCH');
+        const number = new Intl.NumberFormat(fr ? 'fr-FR' : 'en-GB');
+        const currency = ['XAF', 'XOF'].includes(c.currency) ? 'FCFA' : c.currency;
+        const description = payment.description || c.description || (fr ? 'Billets de bus (démo)' : 'Bus tickets (demo)');
         const title = fr ? 'Paiement en attente' : 'Payment pending';
         sent = await this.send({
           to: JSON.parse(String(row.input)).buyer.email,
@@ -70,7 +74,8 @@ export class PaymentMail {
             ? 'Konektag · Paiement de votre réservation de bus (test)'
             : 'Konektag · Pay for your bus booking (test)',
           idempotencyKey: 'bus-payment-' + c.id,
-          html: `<h2>${title}</h2><p>${c.id} · ${c.amount} ${c.currency}</p>
+          html: `<h2>${title}</h2><p>${escapeHtml(description)}</p>
+ <p><strong>${number.format(c.amount)} ${escapeHtml(currency)} · ${number.format(payment.quantityK)} Points K</strong></p>
  <p>${fr ? 'Payez avant le' : 'Pay before'} ${time} (${fr ? 'heure du Congo' : 'Congo time'}).</p>
  <p><a href="${link}">${fr ? 'Payer ma réservation' : 'Pay for my booking'}</a></p>
  <p>${fr ? 'Lien personnel. Ne le transférez pas. Les billets sont fictifs. Confirmer débite votre solde de Points K. Utilisez un solde de test. Les billets seront envoyés après paiement et confirmation du transporteur.' : 'Private link. Do not forward it. Tickets are simulated. Confirming payment debits your Points K balance. Use test funds only. Tickets will follow after payment and carrier confirmation.'}</p>`,

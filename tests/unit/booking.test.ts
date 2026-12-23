@@ -89,6 +89,8 @@ for (const mode of ['supplier', 'konektag'] as const)
         p.checkout(owner, h.holdReference, names, { ...buyer, account: mode === 'supplier', language: 'en' });
       const order = {
         booking: '',
+        quantity_k: 69,
+        service_description: '',
         network_site: site,
         beneficiary_site: site,
         currency: 'XAF',
@@ -113,6 +115,7 @@ for (const mode of ['supplier', 'konektag'] as const)
       });
       checkout.create.mockImplementation(async (x) => {
         order.booking = x.sandboxBooking.orderId;
+        order.service_description = x.description;
         return { url_slug: '1234567890abcdef' };
       });
       if (mode === 'konektag') {
@@ -170,6 +173,11 @@ for (const mode of ['supplier', 'konektag'] as const)
         expect(mail).toMatchObject({ to: buyer.email, idempotencyKey: 'bus-payment-' + id });
         expect(mail.html).toContain('href="' + initial.checkoutUrl + '"');
         expect(mail.html).not.toContain('/billets/');
+        expect(mail.html).not.toContain(id);
+        expect(mail.html).toContain(order.service_description);
+        expect(mail.html).toContain('Pointe-Noire → Brazzaville');
+        expect(mail.html).toContain('3 travellers · Équateur Express (démo)');
+        expect(mail.html).toContain('45,000 FCFA · 69 Points K');
         expect(mail.attachments).toBeUndefined();
       } else {
         expect(internal.pendingLinkPay).not.toHaveBeenCalled();

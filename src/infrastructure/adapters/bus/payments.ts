@@ -116,7 +116,10 @@ export const konektag: Gateway = {
   },
   async pendingLinkPay(c, slug) {
     const row = await state(c, slug);
-    return row.status === 'ISSUED' && !row.transaction_id ? { slug, expires: c.expires } : null;
+    if (row.status !== 'ISSUED' || row.transaction_id) return null;
+    const quantityK = Number(row.quantity_k);
+    if (!Number.isSafeInteger(quantityK) || quantityK <= 0) throw Error('INVALID_LINK_QUANTITY');
+    return { slug, expires: c.expires, description: row.service_description || '', quantityK };
   },
   async read(c, slug) {
     const row = await state(c, slug);
