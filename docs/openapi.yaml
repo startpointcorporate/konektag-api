@@ -13031,11 +13031,11 @@ paths:
       summary: List my trips
       tags:
         - bus
-      description: Orders grouped by arrival time. A signed-in Link Pay payer also sees confirmed guest bookings when the
-        verified transaction, order and account email match. Guest ticket links remain usable. Partial indicates a
-        missing carrier. The sandbox includes a clearly labelled historical example after confirmation. Only the
-        internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Link Pay
-        debits the shared Points K balance on confirmation. Tickets are simulated.
+      description: Orders grouped by arrival time. A signed-in Link Pay payer also sees confirmed guest bookings linked to
+        their completed payment by sale ID and transaction ID, independently of the notification address. Guest ticket
+        links remain usable. Partial indicates a missing carrier. The sandbox includes a clearly labelled historical
+        example after confirmation. Only the internal Web Dev relay may access the sandbox. Caller identity is derived
+        from the server session. Link Pay debits the shared Points K balance on confirmation. Tickets are simulated.
       parameters:
         - name: X-Bus-Owner
           in: header

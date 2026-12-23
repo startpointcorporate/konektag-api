@@ -74,10 +74,11 @@ const LINK_SELECT = `SELECT ci.*, nl.* FROM konektag.checkout_intents ci
 
 export const networkLinkService = {
   // The trusted relay derives the account owner from the Keycloak subject.
-  // Never look up guest orders by email alone or accept a payer supplied by the browser.
+  // The committed transaction binds the sale ID (invoice) to payer_user_id.
+  // The email destination has no role in this association.
   async paidSandboxBookings(owner: string) {
-    const { rows } = await pool.query<{ booking: string; receipt: string; contact: string }>(
-      `SELECT nl.collection_source->>'orderId' AS booking, t.id AS receipt, u.email_hash AS contact
+    const { rows } = await pool.query<{ booking: string; receipt: string }>(
+      `SELECT t.invoice AS booking, t.id AS receipt
          FROM konektag.link_pay_network_links nl
          JOIN konektag.checkout_intents ci ON ci.id=nl.checkout_intent_id AND ci.status='CONSUMED'
          JOIN konektag.link_pay_network_transactions t ON t.checkout_intent_id=ci.id

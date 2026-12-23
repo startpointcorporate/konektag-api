@@ -359,8 +359,7 @@ it('issues a bus link without a payer and reconciles only after authenticated Li
   expect((await payAs(payer, session.key)).status).toBe(201);
   const { networkLinkService } = await import('../../src/application/link-pay/network-link-service.ts');
   const purchases = await networkLinkService.paidSandboxBookings(sha('bus-v1:user:' + payer.keycloak_id));
-  expect(purchases).toEqual([{ booking: charge.id, receipt: expect.any(String),
-    contact: payer.id.replaceAll('-', '').padEnd(64, '0') }]);
+  expect(purchases).toEqual([{ booking: charge.id, receipt: expect.any(String) }]);
   expect(await networkLinkService.paidSandboxBookings(sha('bus-v1:user:' + pending.keycloak_id))).toEqual([]);
   expect(await konektag.pendingLinkPay!(charge, session.key)).toBeNull();
   expect(await konektag.read(charge, session.key)).toMatchObject({ id: charge.id, amount: 45000, currency: 'XAF' });

@@ -3,7 +3,7 @@ import { recordFrappeSale } from '../../src/application/booking/close.ts';
 import { it, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { supplier, konektag } from '../../src/infrastructure/adapters/bus/payments.ts';
 import { buyer, policy } from './booking-fixture.ts';
@@ -231,12 +231,11 @@ for (const mode of ['supplier', 'konektag'] as const)
       expect(folder.tickets.map((t) => t.passenger)).toEqual(names);
       expect((await p.trips(owner)).upcoming[0].tickets).toEqual(folder.tickets);
       const payer = 'b'.repeat(64);
-      const proof = { booking: id, receipt: mode === 'konektag' ? 'test-payment' : receipt.reference,
-        contact: createHash('sha256').update(buyer.email).digest('hex') };
+      const proof = { booking: id, receipt: mode === 'konektag' ? 'test-payment' : receipt.reference };
       checkout.paid.mockImplementation(async subject => subject === payer ? [proof] : []);
       expect((await p.trips(payer)).upcoming).toHaveLength(0);
       expect((await p.trips('other', true)).upcoming).toHaveLength(0);
-      checkout.paid.mockResolvedValueOnce([{ ...proof, contact: 'wrong' }]);
+      checkout.paid.mockResolvedValueOnce([{ ...proof, booking: 'wrong' }]);
       expect((await p.trips(payer, true)).upcoming).toHaveLength(0);
       checkout.paid.mockResolvedValueOnce([{ ...proof, receipt: 'wrong' }]);
       expect((await p.trips(payer, true)).upcoming).toHaveLength(0);
