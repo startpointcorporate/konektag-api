@@ -23,6 +23,21 @@ import {
   type BusTrips,
 } from '../../../application/bus/contracts.ts';
 
+function paymentDescription({ query, departure }: BusHold, language: Buyer['language']) {
+  const en = language === 'en';
+  const date = new Intl.DateTimeFormat(en ? 'en-GB' : 'fr-FR', {
+    dateStyle: 'long', timeStyle: 'short', timeZone: 'Africa/Brazzaville',
+  }).format(new Date(departure.departureTime));
+  const city = (name: string) => name.toLowerCase().replace(/(^|-)\p{L}/gu, part => part.toUpperCase());
+  const travelers = (en ? 'traveller' : 'voyageur') + (query.travelers > 1 ? 's' : '');
+  return [
+    city(query.origin) + ' → ' + city(query.destination),
+    date + (en ? ' (Congo time)' : ' (heure du Congo)'),
+    query.travelers + ' ' + travelers,
+    departure.carrier,
+  ].join(' · ');
+}
+
 const ref = (prefix: string) => prefix + '-' + randomUUID();
 const iso = (ms: number) => new Date(ms).toISOString();
 const inventory = (q: BusSearchRequest, departure: string) =>
@@ -220,6 +235,7 @@ export class SandboxProvider implements BusProvider {
           currency: data.departure.currency,
           expires: Number(row.expiry),
           language: buyer.language || 'fr',
+          description: paymentDescription(data, buyer.language),
         };
       },
       { names, buyer },
