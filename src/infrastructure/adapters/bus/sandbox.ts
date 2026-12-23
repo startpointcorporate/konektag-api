@@ -2,7 +2,7 @@ import { sandboxDocument, type CarrierDocument } from './dossier.ts';
 import { buySandbox, type Buy, type CarrierPurchase } from './carrier.ts';
 type IssuedOrder = BusOrder & { carrierResult?: CarrierPurchase & { document?: CarrierDocument } };
 import { Engine, type Charge, type Gateway, type Policy } from '../../../application/booking/engine.ts';
-import { supplier, konektag, verified, policy } from './payments.ts';
+import { supplier, konektag, verified, policy, paidGuestBookings } from './payments.ts';
 import { recordFrappeSale } from '../../../application/booking/close.ts';
 type Input = { names: string[]; buyer: Buyer };
 type Selection = { owner: string; q: BusSearchRequest; short: boolean };
@@ -128,7 +128,7 @@ export class SandboxProvider implements BusProvider {
           const order: BusOrder = JSON.parse(String(row.confirmed));
           return { ...order, emailStatus: this.mail.state(order.holdReference) };
         },
-        history: (owner) => this.list(owner),
+        history: (owner, account) => this.list(owner, account),
       },
       gateways,
       this.now,
@@ -279,16 +279,26 @@ export class SandboxProvider implements BusProvider {
   async retry(owner: string, hold: string) {
     return this.mail.deliver(owner, hold, this.id, true);
   }
-  async trips(owner: string) {
-    return this.engine.history(owner);
+  async trips(owner: string, account = false) {
+    return this.engine.history(owner, account);
   }
-  private async list(owner: string) {
+  private async list(owner: string, account = false) {
+    const paid = account ? await paidGuestBookings(owner) : [];
     const result: BusTrips = { upcoming: [], history: [] };
     for (const row of this.db
       .prepare(
-        'SELECT confirmed FROM bookings WHERE owner=? AND confirmed IS NOT NULL AND purge>? ORDER BY rowid DESC',
+        `WITH linked AS (
+           SELECT p.hold FROM json_each(?) j
+           JOIN purchases p ON p.id=json_extract(j.value,'$.booking')
+             AND p.receipt=json_extract(j.value,'$.receipt')
+           JOIN bus_mail m ON m.hold=p.hold AND m.account=0
+             AND m.recipient_hash=json_extract(j.value,'$.contact')
+           WHERE p.provider=? AND p.done=1 AND json_extract(p.charge,'$.mode')='konektag'
+         )
+         SELECT confirmed FROM bookings WHERE (owner=? OR reference IN (SELECT hold FROM linked))
+           AND confirmed IS NOT NULL AND purge>? ORDER BY rowid DESC`,
       )
-      .all(owner, this.now())) {
+      .all(JSON.stringify(paid), this.id, owner, this.now())) {
       const order = JSON.parse(String(row.confirmed)) as BusOrder;
       const status = this.mail.state(order.holdReference);
       if (status) order.emailStatus = status;

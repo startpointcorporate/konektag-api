@@ -58,6 +58,10 @@ function services() {
     throw error;
   }));
 }
+export async function paidGuestBookings(owner: string) {
+  const [{ networkLinkService }] = await services();
+  return networkLinkService.paidSandboxBookings(owner);
+}
 async function state(c: Charge, slug: string) {
   const [{ networkLinkService }] = await services();
   const row = await networkLinkService.sandboxBookingState(slug);

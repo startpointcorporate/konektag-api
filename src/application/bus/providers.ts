@@ -94,8 +94,8 @@ export class BusProviders implements BusProvider {
     const [p, key] = this.resolve(ref);
     return p.retry(owner, key);
   }
-  async trips(owner: string) {
-    const { values, partial } = await this.collect((p) => p.trips(owner));
+  async trips(owner: string, account = false) {
+    const { values, partial } = await this.collect((p) => p.trips(owner, account));
     const orders = (group: keyof BusTrips) =>
       values.flatMap(({ id, data }) => data[group].map((o) => externalOrder(id, o)));
     return {
