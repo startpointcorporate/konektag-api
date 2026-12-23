@@ -1,3 +1,4 @@
+import { publishedCity, publishedCityKeys } from '../marketplace-transactions/public-city.ts';
 import { z } from 'zod';
 import countries from 'i18n-iso-countries';
 import { ProjectionUnavailable, toPublicProfile } from '../marketplace-transactions/published-profiles.ts';
@@ -49,13 +50,13 @@ export function publishedMarketplace(query: Query) {
       6371 * 2 * asin(sqrt(least(1::float8, greatest(0::float8,
       power(sin(radians(lat-$5::float8)/2),2)+cos(radians($5::float8))*cos(radians(lat))*power(sin(radians(lng-$6::float8)/2),2))))) END AS distance
      FROM published WHERE ($1::text IS NULL OR strpos(${folded(`concat_ws(' ', name, snapshot->>'description', snapshot->'merchant'->>'description', snapshot->'merchant'->>'seo_description', snapshot->'activities', snapshot->'products', snapshot->'services')`)}, ${folded('$1::text')})>0)
-      AND ($2::text IS NULL OR country=$2) AND ($3::text IS NULL OR city=$3)
+      AND ($2::text IS NULL OR country=$2) AND ($3::text[] IS NULL OR city=ANY($3::text[]))
       AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(snapshot->'activities','[]'::jsonb)) a WHERE a->>'activity_code'=$4))
     ), page_rows AS (
       SELECT * FROM filtered ORDER BY ${sort === 'distance' ? 'distance ASC NULLS LAST,' : ''} name_key, slug COLLATE "C" LIMIT $7 OFFSET $8
     ) SELECT (SELECT count(*)::int FROM filtered) AS total,
       COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY ${sort === 'distance' ? 'p.distance ASC NULLS LAST,' : ''} p.name_key, p.slug COLLATE "C") FROM page_rows p),'[]'::jsonb) AS items`,
-     [q || null, country ?? null, city ?? null, activity ?? null, sort === 'distance' ? lat : null, sort === 'distance' ? lng : null, limit, (page-1)*limit]);
+     [q || null, country ?? null, publishedCityKeys(country, city), activity ?? null, sort === 'distance' ? lat : null, sort === 'distance' ? lng : null, limit, (page-1)*limit]);
     return {items: rows[0].items.map((row: any) => {
      const p = toPublicProfile(row);
      return {slug:p.slug, name:p.name, seoDescription:p.seoDescription, city:p.city, countryCode:p.countryCode,
@@ -87,7 +88,12 @@ export function publishedMarketplace(query: Query) {
      }
      const c: {code:string;count:number;cities:{id:string;name:string;count:number}[]} = countryMap.get(v.country) ?? {code:v.country,count:0,cities:[]};
      c.count += v.count;
-     if (v.city) c.cities.push({id:v.city,name:v.name ?? v.city,count:v.count});
+     if (v.city) {
+      const city = publishedCity(v.country, v.city) ?? {id:v.city,name:v.name ?? v.city};
+      const previous = c.cities.find(entry => entry.id === city.id);
+      if (previous) previous.count += v.count;
+      else c.cities.push({id:city.id,name:city.name,count:v.count});
+     }
      countryMap.set(v.country,c);
     }
     const compare = (a:{name:string}, b:{name:string}) => a.name.localeCompare(b.name,'fr',{sensitivity:'base'});
