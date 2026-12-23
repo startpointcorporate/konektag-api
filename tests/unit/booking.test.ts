@@ -72,13 +72,15 @@ for (const mode of ['supplier', 'konektag'] as const)
     );
     expect(config.route.site).toBe(site);
 
+    const internal = { ...konektag };
+    if (mode === 'supplier') internal.pendingLinkPay = vi.fn(async () => null);
     const open = () =>
       new SandboxProvider(
         dir + '/db',
         () => now,
         send,
         () => ({ ...config }),
-        { supplier, konektag },
+        { supplier, konektag: internal },
         async () => ready,
       );
     let p = open();
@@ -138,6 +140,12 @@ for (const mode of ['supplier', 'konektag'] as const)
       p = open();
       expect(await start()).toEqual(initial);
       if (mode === 'konektag') {
+        await p.deliverPending();
+        expect(send).not.toHaveBeenCalled();
+        internal.pendingLinkPay = async (charge, key) =>
+          charge.id === id && key === order.id && order.state === 'pending'
+            ? { slug: 'test-link', expires: Date.parse(order.expiresAt) }
+            : null;
         order.state = 'processing';
         await p.deliverPending();
         expect(send).not.toHaveBeenCalled();
@@ -157,10 +165,14 @@ for (const mode of ['supplier', 'konektag'] as const)
         const mail = send.mock.calls[0][0];
         expect(mail).toEqual(send.mock.calls[1][0]);
         expect(mail).toMatchObject({ to: buyer.email, idempotencyKey: 'bus-payment-' + id });
-        expect(mail.html).toContain('href="' + initial.checkoutUrl + '"');
+        expect(mail.html).toContain('href="https://checkout.example.invalid/en/pay/l/test-link/"');
+        expect(mail.html).not.toContain(initial.checkoutUrl);
         expect(mail.html).not.toContain('/billets/');
         expect(mail.attachments).toBeUndefined();
-      } else expect(send).not.toHaveBeenCalled();
+      } else {
+        expect(internal.pendingLinkPay).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+      }
       send.mockClear();
       expect((await p.trips(owner)).upcoming).toHaveLength(0);
       await expect(p.resume('other', id)).rejects.toThrow('OWNER');

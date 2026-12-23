@@ -14,6 +14,8 @@ export class PaymentMail {
  purchase TEXT PRIMARY KEY,status TEXT NOT NULL,attempts INTEGER NOT NULL, retry INTEGER NOT NULL, sent INTEGER)`);
   }
   async deliverPending(provider: string) {
+    // A merchant checkout token and a carrier URL are never Link Pay identifiers.
+    if (!this.gateway.pendingLinkPay) return;
     const rows = this.db
       .prepare(
         `SELECT p.id,p.charge,p.session,p.input FROM purchases p
@@ -37,7 +39,12 @@ export class PaymentMail {
       try {
         const c: Charge = JSON.parse(String(row.charge));
         const session: Session = JSON.parse(String(row.session));
-        const deadline = await this.gateway.paymentDeadline?.(c, session.key);
+        const payment = await this.gateway.pendingLinkPay(c, session.key);
+        if (!payment || !/^[a-zA-Z0-9_-]+$/.test(payment.slug)) {
+          status = 'deferred';
+          continue;
+        }
+        const deadline = Math.min(c.expires, payment.expires);
         if (
           !deadline ||
           deadline <= this.now() ||
@@ -54,11 +61,9 @@ export class PaymentMail {
           timeStyle: 'medium',
           timeZone: 'Africa/Brazzaville',
         }).format(deadline);
-        const link = session.url
-          .replaceAll('&', '&amp;')
-          .replaceAll('"', '&quot;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;');
+        const site = new URL(process.env.PUBLIC_SITE_URL || '');
+        if (site.protocol !== 'https:') throw Error('INVALID_SITE');
+        const link = new URL((fr ? '/pay/l/' : '/en/pay/l/') + payment.slug + '/', site.origin).href;
         const title = fr ? 'Paiement en attente' : 'Payment pending';
         sent = await this.send({
           to: JSON.parse(String(row.input)).buyer.email,
