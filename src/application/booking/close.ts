@@ -77,14 +77,15 @@ async function note(site: FrappeSite, key: string, data: unknown) {
   if (existing?.public) throw Error('UNSAFE_NOTE');
   return existing ?? site.insert('Note', { title, content: html(data), public: 0 });
 }
-// This sandbox accepts only a verified domestic company. Cross-border sales
-// stay in the outbox until the contract's accounting jurisdiction is resolved.
+// The sandbox carrier contracts with Konektag Congo, independently of buyer residence.
 export async function recordFrappeSale(event: FrappeProjectionEvent, route: KonektagSiteRoute) {
   if (
     event.event_type !== 'MERCHANT_SALE_CREATED' ||
     event.payload.Environment !== 'sandbox' ||
     event.payload.NetworkSite !== route.site ||
-    route.residenceCountry !== 'CG' ||
+    event.payload.ProviderCountry !== 'CG' ||
+    event.payload.ContractCompany !== 'konektag congo' ||
+    route.site !== 'CONGO' ||
     route.paymentCountry !== 'CG' ||
     event.payload.Currency !== 'XAF'
   )
@@ -92,7 +93,7 @@ export async function recordFrappeSale(event: FrappeProjectionEvent, route: Kone
   const site = konektagFrappeSite(route);
   await checkSite(site, {
     site: route.site,
-    company: process.env.BUS_SANDBOX_COMPANY || '',
+    company: event.payload.ContractCompany,
     currency: 'XAF',
   });
   const doc = await note(site, 'SALE-' + event.operation_id, event);
@@ -207,7 +208,8 @@ function calculate(db: DatabaseSync, p: Period, terms?: z.infer<typeof rule>) {
   if (!rows.length) throw Error('NO_SALES');
   const lines = rows.flatMap((row) => {
     const s: Sale = JSON.parse(String(row.data));
-    if (s.residence !== 'CG' || s.country !== 'CG' || s.site !== p.site) throw Error('SALE_ROUTE_REVIEW');
+    if (s.providerCountry !== 'CG' || s.company !== p.company || s.country !== 'CG' || s.site !== p.site)
+      throw Error('SALE_ROUTE_REVIEW');
     return adjusted(db, s);
   });
   const total = (field: 'netGross' | 'netPaid') => lines.reduce((sum, l) => sum + l[field], 0);

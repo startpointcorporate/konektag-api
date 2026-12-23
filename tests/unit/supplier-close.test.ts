@@ -8,7 +8,6 @@ import {
   openLead,
   closePeriod,
   recordTestPayment,
-  recordFrappeSale,
   type Period,
 } from '../../src/application/booking/close.ts';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
@@ -74,7 +73,7 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
       file,
       () => now,
       send,
-      () => ({ ...policy(), mode, commercial }),
+      () => ({ ...policy(), route: { ...policy().route, residenceCountry: 'FR' }, mode, commercial }),
       { supplier, konektag: paid },
     );
     const db = new DatabaseSync(file);
@@ -119,6 +118,9 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
         .prepare('SELECT data FROM sale_register ORDER BY rowid')
         .all()
         .map((row) => JSON.parse(String(row.data)));
+      expect(
+        rows.every((s) => s.residence === 'FR' && s.site === 'CONGO' && s.company === 'konektag congo'),
+      ).toBe(true);
       expect(rows.map((s) => s.lines.map((l: any) => l.gross))).toEqual([
         [12000, 12000, 12000],
         [13500, 13500, 13500],
@@ -174,36 +176,25 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
       rmSync(folder, { recursive: true });
     }
   });
-it('quarantines the France to Congo XAF case before any write', async () => {
+it('uses the carrier network for a French buyer and rejects a different signing site', async () => {
   const env = {
-    MARKETPLACE_TRANSACTION_MERCHANTS: JSON.stringify({ 'konektag-fr': { site: 'EUROPE' } }),
-    MARKETPLACE_FRAPPE_EUROPE_URL: 'https://europe.example.invalid',
-    MARKETPLACE_FRAPPE_EUROPE_API_KEY: 'fixture',
-    MARKETPLACE_FRAPPE_EUROPE_API_SECRET: 'fixture',
+    MARKETPLACE_TRANSACTION_MERCHANTS: JSON.stringify({
+      'konektag-fr': { site: 'EUROPE' },
+      'konektag-cg': { site: 'CONGO' },
+    }),
+    MARKETPLACE_FRAPPE_CONGO_URL: 'https://congo.invalid',
+    MARKETPLACE_FRAPPE_CONGO_API_KEY: 'fixture',
+    MARKETPLACE_FRAPPE_CONGO_API_SECRET: 'fixture',
+    MARKETPLACE_FRAPPE_CONGO_SANDBOX_MERCHANT: 'network-cg',
   };
-  const config = await bookingPolicy('France', 'supplier', 'commission', {
+  const deps = {
     env,
-    database: { query: async () => ({ rows: [{ payment_country: 'FR' }] }) },
-  });
-  expect(config.route.site).toBe('EUROPE');
-  const post = vi.fn();
-  vi.stubGlobal('fetch', post);
-  try {
-    await expect(
-      recordFrappeSale(
-        {
-          event_id: 'test',
-          event_version: 1,
-          operation_id: 'test',
-          occurred_at: '2026-11-05',
-          event_type: 'MERCHANT_SALE_CREATED',
-          payload: { Environment: 'sandbox', NetworkSite: 'EUROPE', Currency: 'XAF' },
-        },
-        config.route,
-      ),
-    ).rejects.toThrow('SALE_ROUTE_REVIEW');
-    expect(post).not.toHaveBeenCalled();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+    database: { query: async (_: string, args?: unknown[]) => ({ rows: [{ payment_country: args?.[0] }] }) },
+  };
+  const config = await bookingPolicy('France', 'konektag', 'free_price', policy().contract, deps);
+  expect(config.route).toMatchObject({ site: 'CONGO', residenceCountry: 'FR', paymentCountry: 'CG' });
+  expect(config.merchant).toBe('network-cg');
+  await expect(
+    bookingPolicy('France', 'supplier', 'commission', { ...policy().contract, site: 'EUROPE' }, deps),
+  ).rejects.toThrow('CONTRACT_SITE_MISMATCH');
 });

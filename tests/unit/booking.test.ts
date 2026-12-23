@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createHmac, randomBytes } from 'node:crypto';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { supplier, konektag } from '../../src/infrastructure/adapters/bus/payments.ts';
-import { buyer } from './booking-fixture.ts';
+import { buyer, policy } from './booking-fixture.ts';
 import type { FrappeProjectionEvent } from '../../src/infrastructure/adapters/frappe-integration-client.ts';
 const q = {
   origin: 'Pointe-Noire',
@@ -17,10 +17,15 @@ const q = {
 };
 const names = ['Alice', 'Basile', 'Carine'];
 const owner = 'a'.repeat(64);
-const checkout = vi.hoisted(() => ({ getOrder: vi.fn(), createOrder: vi.fn() }));
+const checkout = vi.hoisted(() => ({
+  resolveBeneficiaryType: vi.fn(),
+  getOrder: vi.fn(),
+  createOrder: vi.fn(),
+}));
 vi.mock('../../src/application/services/pay/api-payment-checkout-service.ts', () => ({
   apiPaymentCheckoutService: checkout,
 }));
+vi.mock('../../src/infrastructure/database/pool.ts', () => ({ default: {} }));
 for (const mode of ['supplier', 'konektag'] as const)
   it(mode + ' validates payment, survives restart, issues once and reconciles', async () => {
     const dir = mkdtempSync(tmpdir() + '/booking-');
@@ -30,9 +35,10 @@ for (const mode of ['supplier', 'konektag'] as const)
     let ready = false;
     let now = Date.now();
     const send = vi.fn(async (_: any) => true);
-    const site = mode === 'supplier' ? 'CONGO' : 'EUROPE';
-    const residence = mode === 'supplier' ? 'CG' : 'BE';
-    const country = mode === 'supplier' ? 'CG' : 'FR';
+    const site = 'CONGO';
+    checkout.resolveBeneficiaryType.mockResolvedValue('NETWORK');
+    const residence = 'FR';
+    const country = 'CG';
     const prefix = 'MARKETPLACE_FRAPPE_' + site + '_';
     vi.stubEnv('ERPNEXT_URL', 'https://wrong.invalid');
     vi.stubEnv(
@@ -51,13 +57,21 @@ for (const mode of ['supplier', 'konektag'] as const)
       vi.stubEnv(prefix + suffix, value);
     const database = {
       query: async (_: string, args?: unknown[]) => ({
-        rows: args?.[0] === residence ? [{ payment_country: country }] : [],
+        rows: args?.[0] === country ? [{ payment_country: country }] : [],
       }),
     };
-    await expect(bookingPolicy('LB', mode, 'commission', { database })).rejects.toMatchObject({
+    await expect(
+      bookingPolicy('FR', mode, 'commission', { ...policy().contract, providerCountry: 'LB' }, { database }),
+    ).rejects.toMatchObject({
       code: 'COUNTRY_RULE_NOT_FOUND',
     });
-    const config = await bookingPolicy(residence, mode, 'commission', { database });
+    const config = await bookingPolicy(
+      residence,
+      mode,
+      mode === 'supplier' ? 'commission' : 'free_price',
+      policy().contract,
+      { database },
+    );
     expect(config.route.site).toBe(site);
 
     const open = () =>
@@ -73,9 +87,11 @@ for (const mode of ['supplier', 'konektag'] as const)
     try {
       const h = await p.hold(owner, q, (await p.search(q)).departures[0].reference, false);
       const start = () =>
-        p.checkout(owner, h.holdReference, names, { ...buyer, account: mode === 'konektag', language: 'en' });
+        p.checkout(owner, h.holdReference, names, { ...buyer, account: mode === 'supplier', language: 'en' });
       const order = {
         id: 'checkout-id',
+        purpose: 'merchant_payment',
+        paymentMethod: 'sandbox',
         environment: 'sandbox',
         state: 'pending',
         paidAt: new Date(now).toISOString(),
@@ -91,6 +107,11 @@ for (const mode of ['supplier', 'konektag'] as const)
         return { order, checkoutToken: 'fixture' };
       });
       checkout.getOrder.mockImplementation(async () => order);
+      if (mode === 'konektag') {
+        checkout.resolveBeneficiaryType.mockResolvedValueOnce('MERCHANT');
+        await expect(start()).rejects.toThrow('CHECKOUT_BENEFICIARY_MISMATCH');
+        expect(checkout.createOrder).not.toHaveBeenCalled();
+      }
       const [initial, replay] = await Promise.all([start(), start()]);
       expect(replay).toEqual(initial);
       if (mode === 'konektag') expect(checkout.createOrder).toHaveBeenCalledTimes(1);
@@ -138,7 +159,13 @@ for (const mode of ['supplier', 'konektag'] as const)
         await expect(notify({ reference: 'TEST-other' })).rejects.toThrow();
       } else {
         await expect(notify()).rejects.toThrow('MISMATCH');
+        checkout.resolveBeneficiaryType.mockResolvedValueOnce('MERCHANT');
+        await expect(start()).rejects.toThrow('CHECKOUT_BENEFICIARY_MISMATCH');
+        expect(checkout.resolveBeneficiaryType).toHaveBeenCalledWith(expect.anything(), 'sandbox');
         order.state = 'paid';
+        order.merchantTransactionId = 'another';
+        await expect(start()).rejects.toThrow('MISMATCH');
+        order.merchantTransactionId = id;
         order.totalAmount = 1;
         await expect(start()).rejects.toThrow('MISMATCH');
         order.totalAmount = 45000;
@@ -155,8 +182,8 @@ for (const mode of ['supplier', 'konektag'] as const)
       await p.deliverPending();
       expect(send).toHaveBeenCalledTimes(1);
       const token = send.mock.calls[0][0].html.split('/billets/#sandbox~')[1].split('"')[0];
-      if (mode === 'konektag') await expect(p.tickets('other', token)).rejects.toMatchObject({ status: 403 });
-      const folder = await p.tickets(mode === 'supplier' ? 'other' : owner, token);
+      if (mode === 'supplier') await expect(p.tickets('other', token)).rejects.toMatchObject({ status: 403 });
+      const folder = await p.tickets(mode === 'konektag' ? 'other' : owner, token);
       expect(folder.tickets.map((t) => t.passenger)).toEqual(names);
       expect((await p.trips(owner)).upcoming[0].tickets).toEqual(folder.tickets);
       let unacknowledged = '';
@@ -193,15 +220,17 @@ for (const mode of ['supplier', 'konektag'] as const)
         });
       await flush();
       await flush();
-      if (site === 'CONGO') {
-        expect(notes).toHaveLength(1);
-        expect(notes[0].content).toContain(unacknowledged);
-      } else expect(post).not.toHaveBeenCalled();
+
+      expect(notes).toHaveLength(1);
+      expect(notes[0].content).toContain(unacknowledged);
+
       expect(events).toHaveLength(1);
       expect(events[0].event_id).toBe(unacknowledged);
       expect(events[0].payload).toMatchObject({
         Gross: 45000,
-        Commercial: 'commission',
+        Commercial: mode === 'supplier' ? 'commission' : 'free_price',
+        ContractCompany: 'konektag congo',
+        ProviderCountry: 'CG',
         Collector: mode,
         Lines: Array.from({ length: 3 }, () => ({ gross: 12000, paid: 15000 })),
       });

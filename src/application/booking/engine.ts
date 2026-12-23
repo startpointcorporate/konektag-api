@@ -9,6 +9,7 @@ export type Policy = {
   mode: 'supplier' | 'konektag';
   commercial: Commercial;
   merchant: string;
+  contract: { providerCountry: string; site: string; company: string };
 };
 export type Charge = Policy & {
   id: string;
@@ -96,7 +97,8 @@ export class Engine<Q, O, H, I, D, T, Results> {
       }
       const c: Charge = { ...terms, id: randomUUID(), provider, hold };
       if (c.expires <= this.now()) throw Error('EXPIRED');
-      if (!c.route?.site) throw Error('NETWORK_ROUTE_MISSING');
+      if (!c.route?.site || c.contract?.site !== c.route.site || !c.contract.company)
+        throw Error('NETWORK_ROUTE_MISSING');
       if (
         !Number.isSafeInteger(c.amount * 10000) ||
         c.amount <= 0 ||
@@ -160,6 +162,7 @@ export class Engine<Q, O, H, I, D, T, Results> {
     const { row, c } = this.load(id);
     if (owner !== row.owner) throw Error('OWNER');
     if (row.done) return this.product.folder(id);
+    if (!c.contract?.company || c.contract.site !== c.route?.site) throw Error('NETWORK_ROUTE_MISSING');
     const pending = { orderReference: id, mode: c.mode };
     if (!row.receipt) {
       if (c.expires <= this.now() && (!row.session || c.mode !== 'konektag')) throw Error('EXPIRED');
@@ -216,6 +219,8 @@ export class Engine<Q, O, H, I, D, T, Results> {
         ValueDate: occurred_at.slice(0, 10),
         SourceReference: c.id,
         NetworkSite: c.route.site,
+        ContractCompany: c.contract.company,
+        ProviderCountry: c.contract.providerCountry,
         ...fields,
       },
     };
@@ -228,7 +233,10 @@ export class Engine<Q, O, H, I, D, T, Results> {
       .all()) {
       const event: FrappeProjectionEvent = JSON.parse(String(row.event));
       const { c } = this.load(event.operation_id);
-      if (!c.route?.site) throw Error('NETWORK_ROUTE_MISSING');
+      if (!c.route?.site || c.contract?.site !== c.route.site || !c.contract.company) {
+        this.db.prepare('UPDATE projections SET sent=-1 WHERE seq=?').run(row.seq);
+        continue;
+      }
       if (deferred.has(event.operation_id)) continue;
       try {
         await dispatch(event, c.route);

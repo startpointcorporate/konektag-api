@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { initSales } from '../../application/booking/sales.ts';
 import { adjust, openLead, closePeriod, recordTestPayment, period } from '../../application/booking/close.ts';
-import { routeKonektagFlow, konektagFrappeSite } from '../../application/shared/konektag-site.ts';
+import { frappeSite } from '../../application/marketplace-transactions/frappe-site.ts';
 if (process.env.BUS_SANDBOX_ENABLED !== '1') throw Error('SANDBOX_DISABLED');
 const path = '/app/bus-sandbox/trips.sqlite';
 const role = process.argv[2];
@@ -18,17 +18,20 @@ if (['open-lead', 'adjust', 'close', 'payment'].includes(role)) {
     initSales(db);
     if (role === 'adjust') adjust(db, input);
     else {
-      if (process.env.BUS_SANDBOX_FRAPPE_WRITES !== '1' || input.residenceCountry !== 'CG')
-        throw Error('ROUTE_REVIEW_REQUIRED');
-      const route = await routeKonektagFlow('booking-close', input.residenceCountry);
-      if (route.site !== 'CONGO' || route.paymentCountry !== 'CG') throw Error('ROUTE_REVIEW_REQUIRED');
-      const site = konektagFrappeSite(route);
+      if (process.env.BUS_SANDBOX_FRAPPE_WRITES !== '1') throw Error('WRITES_DISABLED');
+      // Replays consult the booked site, never the current country mapping.
+      const key =
+        role === 'payment'
+          ? db.prepare('SELECT site FROM supplier_closes WHERE key=?').get(input.key)?.site
+          : period.parse(input.period).site;
+      if (key !== 'CONGO') throw Error('ROUTE_REVIEW_REQUIRED');
+      const site = frappeSite(key);
       if (role === 'payment') {
         const doc = await recordTestPayment(db, site, input.key, input.proof);
         console.log(JSON.stringify({ reference: doc.name }));
       } else {
         const p = period.parse(input.period);
-        if (p.company !== process.env.BUS_SANDBOX_COMPANY) throw Error('COMPANY_NOT_VERIFIED');
+        if (p.company !== 'konektag congo') throw Error('COMPANY_NOT_VERIFIED');
         if (role === 'open-lead') {
           const lead = await openLead(site, p, input.terms);
           console.log(JSON.stringify({ lead: lead.name }));

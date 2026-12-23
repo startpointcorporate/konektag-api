@@ -10,6 +10,8 @@ export type Sale = PurchasePrice & {
   id: string;
   site: string;
   country: string;
+  company: string;
+  providerCountry: string;
   residence: string;
   provider: string;
   collector: Charge['mode'];
@@ -54,6 +56,8 @@ export function recordSale(
     ...price,
     id: c.id,
     site: c.route.site,
+    company: c.contract.company,
+    providerCountry: c.contract.providerCountry,
     country: c.route.paymentCountry,
     residence: c.route.residenceCountry,
     provider: c.provider,

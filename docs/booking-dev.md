@@ -2,14 +2,14 @@
 
 Le relais vérifie le pair réseau Web Dev. L’API et Frappe ont chacun un environnement unique partagé volontairement. Utiliser des données de test dans Frappe et des destinataires de test. La sandbox fournisseur simule un transporteur sur le même domaine. Aucune API de transporteur réel n’est raccordée.
 
-Le mode konektag réutilise la création du checkout marchand de POST /api/pay/payments et son URL sur PUBLIC_SITE_URL. Le Web redirige vers checkoutUrl sans choisir le moyen de paiement. La disponibilité de cette page hébergée reste à vérifier. Cette intégration ne prouve aucun crédit Link Pay réseau. Les URL de retour pointent vers Mes voyages sur le Web Dev.
+Le mode konektag réutilise la création du checkout marchand de POST /api/pay/payments et son URL sur PUBLIC_SITE_URL. Le Web redirige vers checkoutUrl sans choisir le moyen de paiement. La disponibilité de cette page hébergée reste à vérifier. Le profil marchand du site doit avoir beneficiary_type NETWORK à l’ouverture et à la vérification. La méthode de test attendue est sandbox. Les URL de retour pointent vers Mes voyages sur le Web Dev.
 
 ## Configuration
 
 - API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.
 - Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_COMMERCIAL (commission, free_price ou suggested_price), les paramètres du réseau ci-dessous. Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
 - Monter le même volume SQLite local /app/bus-sandbox dans les processus API et workers sur le même hôte. Lancer les deux commandes avec le runtime TypeScript du dépôt et BUS_SANDBOX_ENABLED=1. Exemple avec tsx installé dans le projet.
-- Le rôle booking reprend la destination enregistrée sur la commande. L’API utilise routeKonektagFlow et konektagFrappeSite comme les abonnements. Le profil fournit le pays du compte, l’invité indique sa résidence. Une règle de payment_country_mappings et MARKETPLACE_TRANSACTION_MERCHANTS déterminent le site. Aucun repli sur ERPNEXT_URL. Les anciennes commandes dépourvues de route nécessitent un rapprochement avant envoi.
+- Le rôle booking reprend la destination enregistrée sur la commande. L’API utilise routeKonektagFlow et konektagFrappeSite comme les abonnements. Le profil fournit le pays du compte, l’invité indique sa résidence. Le pays fournisseur BUS_SANDBOX_PROVIDER_COUNTRY=CG est transmis au routeur. Vérifier BUS_SANDBOX_CONTRACT_SITE=CONGO et BUS_SANDBOX_COMPANY=konektag congo contre le contrat avant activation. La résidence est conservée séparément. Aucun repli sur ERPNEXT_URL. Les anciennes commandes dépourvues de route nécessitent un rapprochement avant envoi.
 - Pour chaque clé de site, le préfixe MARKETPLACE_FRAPPE_<SITE>_ fournit URL, API_KEY, API_SECRET, LEGAL_ENTITY, REGULATORY_PROFILE et SANDBOX_MERCHANT (profil de paiement de test du réseau). Aucun secret dans la commande. La projection de test utilise les documents ERPNext natifs. BUS_SANDBOX_FRAPPE_WRITES=1 active les écritures après contrôle de BUS_SANDBOX_COMPANY. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
 
 ```sh
@@ -27,11 +27,9 @@ Le transporteur doit utiliser l’identifiant de commande comme clé d’émissi
 
 Le registre conserve chaque brut fournisseur à l’émission, le prix client, la devise et les références. Exécuter le [skill de clôture](../.agents/skills/supplier-close/SKILL.md) sur le volume partagé. Les pièces de test sont une facture brouillon ou une Note privée. Une Note de simulation consigne le justificatif du règlement ou du reversement. Elle ne comptabilise aucun mouvement bancaire.
 
-## Décisions en attente
+## Rattachement de la vente
 
-Le circuit des abonnements appelle networkLinkService.create pour le bénéficiaire du site. Dans src/application/link-pay/network-link-service.ts, pay exige un utilisateur, un KYC validé et un solde de Points K à réserver puis consommer. Aucun mode invité sans débit ni origine bus dédiée vérifiés. Il faut définir le paiement invité sandbox, la corrélation originKey avec la commande et vérifier le bénéficiaire crédité avant branchement. Le KYC personnel ne couvre pas ce cas.
-
-Le routeur des abonnements peut sélectionner EUROPE pour une résidence FR. Une vente XAF sur un contrat congolais reste en attente de décision sur le site comptable. Le worker isole ces projections et la clôture refuse ces lignes. Aucun repli automatique sur CONGO.
+La commande fige le pays fournisseur, le site, la société et le profil marchand. Une résidence France avec le transporteur congolais relève de CONGO. Une divergence entre le réseau du transporteur et le site signataire empêche le paiement. La clôture sélectionne les ventes du site enregistré, contrôle la société des ventes et relit le Lead du mois. La reprise du règlement utilise le site du relevé ou de la facture.
 
 ## Recette restant à exécuter sur Dev
 

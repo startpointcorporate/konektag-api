@@ -9,6 +9,7 @@ export const policy = (): Policy => ({
     timezone: 'Africa/Brazzaville',
   },
   merchant: 'sandbox',
+  contract: { providerCountry: 'CG', site: 'CONGO', company: 'konektag congo' },
   commercial: 'suggested_price',
   mode: 'konektag',
 });
