@@ -29208,6 +29208,11 @@ paths:
           content:
             application/json:
               schema: *a315
+        "403":
+          description: Error or redirect from the migrated handler
+          content:
+            application/json:
+              schema: *a315
         "404":
           description: Error or redirect from the migrated handler
           content:
@@ -29223,8 +29228,10 @@ paths:
         - keycloakOAuth: []
       x-source: src/api/routes/pay/pay-link.ts
       x-error-codes:
+        - INVALID_LINK_SLUG
         - slug required
         - UNAUTHORIZED
+        - SANDBOX_BOOKING_REQUIRED
         - Lien introuvable, expire ou deja utilise
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
       requestBody:
