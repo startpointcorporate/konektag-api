@@ -1,4 +1,4 @@
-import { fixture, buyer } from './booking-fixture.ts';
+import { fixture, buyer, paid } from './booking-fixture.ts';
 import { describe, it, expect, vi } from 'vitest';
 import { BusProviders } from '../../src/application/bus/providers.ts';
 import { isDevRelay } from '../../src/infrastructure/adapters/bus/registry.ts';
@@ -18,6 +18,26 @@ const q = {
 const owner = 'a'.repeat(64);
 const names = ['Alice Test', 'Bob Test', 'Camille Test'];
 describe('sandbox journeys', () => {
+  it('describes the held departure on Link Pay without buyer or passenger details', async () => {
+    const p = fixture(':memory:');
+    const open = vi.spyOn(paid, 'open');
+    try {
+      for (const language of ['fr', 'en'] as const) {
+        const query = { ...q, origin: 'pointe-noire', travelers: language === 'fr' ? 3 : 1 };
+        const departure = (await p.search(query)).departures[language === 'fr' ? 0 : 1];
+        const hold = await p.hold(owner, query, departure.reference, false);
+        await p.checkout(owner, hold.holdReference, names.slice(0, query.travelers), { ...buyer, language });
+        const description = open.mock.calls.at(-1)?.[0].description;
+        expect(description).toContain('Pointe-Noire → Brazzaville');
+        expect(description).toContain(language === 'fr' ? '29 décembre 2099 à 07:00' : '29 December 2099');
+        expect(description).toContain(language === 'fr' ? '3 voyageurs · Équateur Express (démo)' : '1 traveller · Fleuve Voyages (démo)');
+        expect(description).not.toMatch(/Alice|@|solde|balance/);
+      }
+    } finally {
+      open.mockRestore();
+      p.close();
+    }
+  });
   it('routes identical native references to the selected carrier only, tolerates partial downtime', async () => {
     const p = fixture(':memory:', Date.now, async () => true);
     const other = fixture(':memory:');

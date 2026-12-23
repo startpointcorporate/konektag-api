@@ -18,6 +18,7 @@ export type Charge = Policy & {
   currency: string;
   expires: number;
   language: 'fr' | 'en';
+  description?: string;
 };
 export type Receipt = { id: string; amount: number; currency: string; reference: string; paidAt?: number };
 export type Session = { url: string; key: string };
