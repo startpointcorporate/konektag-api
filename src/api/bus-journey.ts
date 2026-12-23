@@ -55,7 +55,7 @@ export function journey(
             (n) => typeof n !== 'string' || n.trim().length < 2 || n.length > 80 || /[\x00-\x1F]/.test(n),
           ) ||
           Object.keys(data).some(
-            (k) => !['holdReference', 'passengers', 'email', 'residenceCountry'].includes(k),
+            (k) => !['holdReference', 'passengers', 'email'].includes(k),
           )
         )
           throw new BusFailure(400, 'INVALID_PASSENGERS');
@@ -67,7 +67,6 @@ export function journey(
             {
               email,
               account,
-              residenceCountry: typeof data.residenceCountry === 'string' ? data.residenceCountry : '',
               language: ctx.request.headers.get('x-bus-language') === 'en' ? 'en' : 'fr',
             },
           ),

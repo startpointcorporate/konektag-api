@@ -45,7 +45,7 @@ export class SandboxProvider implements BusProvider {
     file: string,
     private now = Date.now,
     send?: typeof sendEmail,
-    private config: (residence: string) => Policy | Promise<Policy> = policy,
+    private config: () => Policy | Promise<Policy> = policy,
     gateways: Record<Policy['mode'], Gateway> = { supplier, konektag },
     private ready: (c: Charge) => Promise<boolean> = async (c) =>
       this.now() >=
@@ -212,7 +212,7 @@ export class SandboxProvider implements BusProvider {
         if (row.seats !== names.length) throw new BusFailure(400, 'PASSENGER_COUNT');
         const data: BusHold = JSON.parse(String(row.hold));
         return {
-          ...(await this.config(buyer.residenceCountry || '')),
+          ...(await this.config()),
           amount: data.departure.totalPrice,
           currency: data.departure.currency,
           expires: Number(row.expiry),

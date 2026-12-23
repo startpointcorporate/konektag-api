@@ -73,7 +73,7 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
       file,
       () => now,
       send,
-      () => ({ ...policy(), route: { ...policy().route, residenceCountry: 'FR' }, mode, commercial }),
+      () => ({ ...policy(), mode, commercial }),
       { supplier, konektag: paid },
     );
     const db = new DatabaseSync(file);
@@ -119,7 +119,7 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
         .all()
         .map((row) => JSON.parse(String(row.data)));
       expect(
-        rows.every((s) => s.residence === 'FR' && s.site === 'CONGO' && s.company === 'konektag congo'),
+        rows.every((s) => !('residence' in s) && s.site === 'CONGO' && s.company === 'konektag congo'),
       ).toBe(true);
       expect(rows.map((s) => s.lines.map((l: any) => l.gross))).toEqual([
         [12000, 12000, 12000],
@@ -176,7 +176,7 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
       rmSync(folder, { recursive: true });
     }
   });
-it('uses the carrier network for a French buyer and rejects a different signing site', async () => {
+it('uses the carrier network without requesting buyer residence and rejects a different signing site', async () => {
   const env = {
     MARKETPLACE_TRANSACTION_MERCHANTS: JSON.stringify({
       'konektag-fr': { site: 'EUROPE' },
@@ -191,10 +191,10 @@ it('uses the carrier network for a French buyer and rejects a different signing 
     env,
     database: { query: async (_: string, args?: unknown[]) => ({ rows: [{ payment_country: args?.[0] }] }) },
   };
-  const config = await bookingPolicy('France', 'konektag', 'free_price', policy().contract, deps);
-  expect(config.route).toMatchObject({ site: 'CONGO', residenceCountry: 'FR', paymentCountry: 'CG' });
+  const config = await bookingPolicy('konektag', 'free_price', policy().contract, deps);
+  expect(config.route).toMatchObject({ site: 'CONGO', paymentCountry: 'CG' });
   expect(config.merchant).toBe('network-cg');
   await expect(
-    bookingPolicy('France', 'supplier', 'commission', { ...policy().contract, site: 'EUROPE' }, deps),
+    bookingPolicy('supplier', 'commission', { ...policy().contract, site: 'EUROPE' }, deps),
   ).rejects.toThrow('CONTRACT_SITE_MISMATCH');
 });

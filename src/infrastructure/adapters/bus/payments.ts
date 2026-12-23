@@ -3,7 +3,7 @@ import { bookingPolicy } from '../../../application/booking/routing.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
 const dev = 'https://dev.konektag.eu';
-export function policy(residence: string) {
+export function policy() {
   if (
     process.env.BUS_SANDBOX_CONTRACT_SITE !== 'CONGO' ||
     process.env.BUS_SANDBOX_COMPANY !== 'konektag congo' ||
@@ -11,7 +11,6 @@ export function policy(residence: string) {
   )
     throw Error('SANDBOX_CONTRACT_INVALID');
   return bookingPolicy(
-    residence,
     process.env.BUS_SANDBOX_MODE as Policy['mode'],
     process.env.BUS_SANDBOX_COMMERCIAL as Policy['commercial'],
     {

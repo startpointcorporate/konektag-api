@@ -37,7 +37,6 @@ for (const mode of ['supplier', 'konektag'] as const)
     const send = vi.fn(async (_: any) => true);
     const site = 'CONGO';
     checkout.resolveBeneficiaryType.mockResolvedValue('NETWORK');
-    const residence = 'FR';
     const country = 'CG';
     const prefix = 'MARKETPLACE_FRAPPE_' + site + '_';
     vi.stubEnv('ERPNEXT_URL', 'https://wrong.invalid');
@@ -61,12 +60,11 @@ for (const mode of ['supplier', 'konektag'] as const)
       }),
     };
     await expect(
-      bookingPolicy('FR', mode, 'commission', { ...policy().contract, providerCountry: 'LB' }, { database }),
+      bookingPolicy(mode, 'commission', { ...policy().contract, providerCountry: 'LB' }, { database }),
     ).rejects.toMatchObject({
       code: 'COUNTRY_RULE_NOT_FOUND',
     });
     const config = await bookingPolicy(
-      residence,
       mode,
       mode === 'supplier' ? 'commission' : 'free_price',
       policy().contract,
