@@ -11925,6 +11925,10 @@ paths:
                         type: integer
                         minimum: 0
                         description: Total for every traveler in the request, in currency units.
+                      quantityK:
+                        type: integer
+                        minimum: 1
+                        description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                     additionalProperties: false
                   passengers:
                     type: array
@@ -12173,6 +12177,10 @@ paths:
                             type: integer
                             minimum: 0
                             description: Total for every traveler in the request, in currency units.
+                          quantityK:
+                            type: integer
+                            minimum: 1
+                            description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                         additionalProperties: false
                       orderReference:
                         type: string
@@ -12650,6 +12658,10 @@ paths:
                               type: integer
                               minimum: 0
                               description: Total for every traveler in the request, in currency units.
+                            quantityK:
+                              type: integer
+                              minimum: 1
+                              description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                           additionalProperties: false
                       warnings:
                         type: array
@@ -12732,6 +12744,10 @@ paths:
                               type: integer
                               minimum: 0
                               description: Total for every traveler in the request, in currency units.
+                            quantityK:
+                              type: integer
+                              minimum: 1
+                              description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                           additionalProperties: false
                       warnings:
                         type: array
@@ -12814,6 +12830,10 @@ paths:
                               type: integer
                               minimum: 0
                               description: Total for every traveler in the request, in currency units.
+                            quantityK:
+                              type: integer
+                              minimum: 1
+                              description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                           additionalProperties: false
                       warnings:
                         type: array
@@ -12955,6 +12975,10 @@ paths:
                         type: integer
                         minimum: 0
                         description: Total for every traveler in the request, in currency units.
+                      quantityK:
+                        type: integer
+                        minimum: 1
+                        description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                     additionalProperties: false
                   orderReference:
                     type: string
@@ -13170,6 +13194,10 @@ paths:
                               type: integer
                               minimum: 0
                               description: Total for every traveler in the request, in currency units.
+                            quantityK:
+                              type: integer
+                              minimum: 1
+                              description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                           additionalProperties: false
                         status:
                           type: string
@@ -13269,6 +13297,10 @@ paths:
                               type: integer
                               minimum: 0
                               description: Total for every traveler in the request, in currency units.
+                            quantityK:
+                              type: integer
+                              minimum: 1
+                              description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                           additionalProperties: false
                         orderReference:
                           type: string
@@ -13378,6 +13410,10 @@ paths:
                               type: integer
                               minimum: 0
                               description: Total for every traveler in the request, in currency units.
+                            quantityK:
+                              type: integer
+                              minimum: 1
+                              description: Total Points K for the trip, from the payment link when available or the approved fare conversion.
                           additionalProperties: false
                         orderReference:
                           type: string

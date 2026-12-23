@@ -24,6 +24,7 @@ const departure = {
     availableSeats: { type: 'integer', minimum: 0 },
     currency: { type: 'string', pattern: '^[A-Z]{3}$' },
     totalPrice: { type: 'integer', minimum: 0, description: 'Total for every traveler in the request, in currency units.' },
+    quantityK: { type: "integer", minimum: 1, description: "Total Points K for the trip, from the payment link when available or the approved fare conversion." },
   },
   additionalProperties: false,
 };
