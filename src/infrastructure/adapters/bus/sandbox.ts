@@ -1,6 +1,6 @@
 import { Engine, type Charge, type Gateway, type Policy } from '../../../application/booking/engine.ts';
 import { supplier, konektag, verified, policy } from './payments.ts';
-import { dispatchFrappeProjectionEvent } from '../frappe-integration-client.ts';
+import { dispatchRoutedProjection } from '../frappe-integration-client.ts';
 type Input = { names: string[]; buyer: Buyer };
 type Selection = { owner: string; q: BusSearchRequest; short: boolean };
 type Offer = import('../../../application/bus/contracts.ts').BusProviderDeparture;
@@ -42,7 +42,7 @@ export class SandboxProvider implements BusProvider {
     file: string,
     private now = Date.now,
     send?: typeof sendEmail,
-    private config: () => Policy = policy,
+    private config: (residence: string) => Policy | Promise<Policy> = policy,
     gateways: Record<Policy['mode'], Gateway> = { supplier, konektag },
     private ready: (c: Charge) => Promise<boolean> = async (c) =>
       this.now() >=
@@ -187,14 +187,14 @@ export class SandboxProvider implements BusProvider {
       owner,
       this.id,
       hold,
-      () => {
+      async () => {
         const row = this.db.prepare('SELECT * FROM bookings WHERE reference=? AND owner=?').get(hold, owner);
         if (!row || row.confirmed) throw new BusFailure(404, 'HOLD_NOT_FOUND');
         if (Number(row.expiry) <= this.now()) throw new BusFailure(410, 'HOLD_EXPIRED');
         if (row.seats !== names.length) throw new BusFailure(400, 'PASSENGER_COUNT');
         const data: BusHold = JSON.parse(String(row.hold));
         return {
-          ...this.config(),
+          ...(await this.config(buyer.residenceCountry || '')),
           amount: data.departure.totalPrice,
           currency: data.departure.currency,
           expires: Number(row.expiry),
@@ -231,7 +231,7 @@ export class SandboxProvider implements BusProvider {
           if (error.message !== 'EXPIRED') console.warn('Booking retry deferred');
         });
     }
-    await this.engine.flush(dispatchFrappeProjectionEvent);
+    await this.engine.flush(dispatchRoutedProjection);
   }
   async confirm(owner: string, hold: string, names: string[], buyer?: Buyer) {
     if (!buyer) throw new BusFailure(400, 'INVALID_EMAIL');

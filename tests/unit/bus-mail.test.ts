@@ -102,6 +102,7 @@ it('rejects invalid addresses and reference-only ticket access at the HTTP bound
   ).toBe(400);
   expect(send).not.toHaveBeenCalled();
   const data = { holdReference: h.holdReference, passengers: names, email: contact.email };
+  expect((await post('orders', { ...data, site: 'OTHER' })).status).toBe(400);
   const res = await Promise.all([post('orders', data), post('orders', data)]);
   await provider.deliverPending();
   const order = (await res[0].json()) as any;

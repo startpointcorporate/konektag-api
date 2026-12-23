@@ -1,3 +1,4 @@
+import { KonektagSiteError, konektagSiteErrorStatus } from '../application/shared/konektag-site.ts';
 import type { RouteHandler } from './http.ts';
 import { BusFailure, BusSearchUnavailableError } from '../application/bus/contracts.ts';
 import { providersFor } from '../infrastructure/adapters/bus/registry.ts';
@@ -53,7 +54,9 @@ export function journey(
           passengers.some(
             (n) => typeof n !== 'string' || n.trim().length < 2 || n.length > 80 || /[\x00-\x1F]/.test(n),
           ) ||
-          Object.keys(data).some((k) => !['holdReference', 'passengers', 'email'].includes(k))
+          Object.keys(data).some(
+            (k) => !['holdReference', 'passengers', 'email', 'residenceCountry'].includes(k),
+          )
         )
           throw new BusFailure(400, 'INVALID_PASSENGERS');
         return json(
@@ -61,7 +64,12 @@ export function journey(
             owner,
             holdReference,
             passengers.map((n: string) => n.trim()),
-            { email, account, language: ctx.request.headers.get('x-bus-language') === 'en' ? 'en' : 'fr' },
+            {
+              email,
+              account,
+              residenceCountry: typeof data.residenceCountry === 'string' ? data.residenceCountry : '',
+              language: ctx.request.headers.get('x-bus-language') === 'en' ? 'en' : 'fr',
+            },
           ),
         );
       }
@@ -78,6 +86,8 @@ export function journey(
       if (query instanceof Response) return query;
       return json(await provider.hold(owner, query, reference, short === true), 201);
     } catch (error) {
+      if (error instanceof KonektagSiteError)
+        return json({ error: error.code }, konektagSiteErrorStatus(error));
       if (error instanceof Error) {
         if (error.message === 'EXPIRED') return json({ error: 'HOLD_EXPIRED' }, 410);
         if (['OWNER', 'UNKNOWN_ORDER'].includes(error.message))

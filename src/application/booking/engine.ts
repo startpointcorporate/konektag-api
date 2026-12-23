@@ -1,8 +1,10 @@
+import type { KonektagSiteRoute } from '../shared/konektag-site.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FrappeProjectionEvent } from '../../infrastructure/adapters/frappe-integration-client.ts';
 
 export type Policy = {
+  route: KonektagSiteRoute;
   mode: 'supplier' | 'konektag';
   bps: number;
   merchant: string;
@@ -73,13 +75,17 @@ export class Engine<Q, O, H, I, D, T, Results> {
   history(owner: string) {
     return this.product.history(owner);
   }
-  start(
+  async start(
     owner: string,
     provider: string,
     hold: string,
-    quote: () => Omit<Charge, 'id' | 'provider' | 'hold'>,
+    quote: () => Promise<Omit<Charge, 'id' | 'provider' | 'hold'>>,
     input: I,
   ) {
+    const saved = this.db.prepare('SELECT id FROM purchases WHERE provider=? AND hold=?').get(provider, hold);
+    if (saved) return this.resume(String(saved.id), owner);
+    // Resolve the network outside SQLite's write lock. Recheck the hold and uniqueness under lock.
+    const terms = await quote();
     const id = atomic(this.db, () => {
       const existing = this.db
         .prepare('SELECT id,owner FROM purchases WHERE provider=? AND hold=?')
@@ -88,7 +94,9 @@ export class Engine<Q, O, H, I, D, T, Results> {
         if (existing.owner !== owner) throw Error('OWNER');
         return String(existing.id);
       }
-      const c: Charge = { ...quote(), id: randomUUID(), provider, hold };
+      const c: Charge = { ...terms, id: randomUUID(), provider, hold };
+      if (c.expires <= this.now()) throw Error('EXPIRED');
+      if (!c.route?.site) throw Error('NETWORK_ROUTE_MISSING');
       if (
         !Number.isSafeInteger(c.amount * 10000) ||
         c.amount <= 0 ||
@@ -247,11 +255,14 @@ export class Engine<Q, O, H, I, D, T, Results> {
       this.db.prepare('UPDATE purchases SET settlement=? WHERE id=?').run(r.reference, c.id);
     });
   }
-  async flush(dispatch: (e: FrappeProjectionEvent) => Promise<void>) {
+  async flush(dispatch: (e: FrappeProjectionEvent, route: KonektagSiteRoute) => Promise<void>) {
     for (const row of this.db
       .prepare('SELECT * FROM projections WHERE sent=0 ORDER BY seq LIMIT 100')
       .all()) {
-      await dispatch(JSON.parse(String(row.event)));
+      const event: FrappeProjectionEvent = JSON.parse(String(row.event));
+      const { c } = this.load(event.operation_id);
+      if (!c.route?.site) throw Error('NETWORK_ROUTE_MISSING');
+      await dispatch(event, c.route);
       this.db.prepare('UPDATE projections SET sent=1 WHERE seq=?').run(row.seq);
     }
   }

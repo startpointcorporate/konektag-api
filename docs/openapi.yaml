@@ -12272,6 +12272,18 @@ paths:
                   error:
                     type: string
                     minLength: 1
+        "422":
+          description: Invalid or unmapped residence country
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  error:
+                    type: string
+                    minLength: 1
         "429":
           description: Mail rate limit
           content:
@@ -12311,6 +12323,12 @@ paths:
                     holdReference:
                       type: string
                       minLength: 1
+                    residenceCountry:
+                      type: string
+                      minLength: 2
+                      maxLength: 80
+                      description: Guest residence or authenticated profile country supplied by the relay. The API resolves and pins the
+                        network site. No site or URL override.
                     email:
                       type: string
                       format: email
@@ -12325,6 +12343,7 @@ paths:
                       maxItems: 20
                   required:
                     - holdReference
+                    - residenceCountry
                     - email
                     - passengers
                   additionalProperties: false

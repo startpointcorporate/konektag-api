@@ -1,10 +1,12 @@
+import { bookingPolicy } from '../../src/application/booking/routing.ts';
+import { dispatchRoutedProjection } from '../../src/infrastructure/adapters/frappe-integration-client.ts';
 import { it, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHmac, randomBytes } from 'node:crypto';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { supplier, konektag } from '../../src/infrastructure/adapters/bus/payments.ts';
-import { policy, buyer } from './booking-fixture.ts';
+import { buyer } from './booking-fixture.ts';
 import type { FrappeProjectionEvent } from '../../src/infrastructure/adapters/frappe-integration-client.ts';
 const q = {
   origin: 'Pointe-Noire',
@@ -28,7 +30,36 @@ for (const mode of ['supplier', 'konektag'] as const)
     let ready = false;
     let now = Date.now();
     const send = vi.fn(async (_: any) => true);
-    const config = { ...policy(), mode };
+    const site = mode === 'supplier' ? 'CONGO' : 'EUROPE';
+    const residence = mode === 'supplier' ? 'CG' : 'BE';
+    const country = mode === 'supplier' ? 'CG' : 'FR';
+    const prefix = 'MARKETPLACE_FRAPPE_' + site + '_';
+    vi.stubEnv('ERPNEXT_URL', 'https://wrong.invalid');
+    vi.stubEnv(
+      'MARKETPLACE_TRANSACTION_MERCHANTS',
+      JSON.stringify({ ['konektag-' + country.toLowerCase()]: { site } }),
+    );
+    for (const [suffix, value] of Object.entries({
+      URL: 'https://' + site.toLowerCase() + '.invalid',
+      API_KEY: 'fixture',
+      API_SECRET: 'fixture',
+      INTEGRATION_SECRET: 'secret-' + site,
+      LEGAL_ENTITY: 'entity-' + site,
+      REGULATORY_PROFILE: 'test',
+      SANDBOX_MERCHANT: 'sandbox',
+    }))
+      vi.stubEnv(prefix + suffix, value);
+    const database = {
+      query: async (_: string, args?: unknown[]) => ({
+        rows: args?.[0] === residence ? [{ payment_country: country }] : [],
+      }),
+    };
+    await expect(bookingPolicy('LB', mode, 1000, { database })).rejects.toMatchObject({
+      code: 'COUNTRY_RULE_NOT_FOUND',
+    });
+    const config = await bookingPolicy(residence, mode, 1000, { database });
+    expect(config.route.site).toBe(site);
+
     const open = () =>
       new SandboxProvider(
         dir + '/db',
@@ -78,7 +109,11 @@ for (const mode of ['supplier', 'konektag'] as const)
         });
       }
       const id = initial.orderReference;
-      Object.assign(config, { mode: mode === 'supplier' ? 'konektag' : 'supplier', bps: 2000 });
+      Object.assign(config, {
+        route: { ...config.route, site: 'OTHER' },
+        mode: mode === 'supplier' ? 'konektag' : 'supplier',
+        bps: 2000,
+      });
       p.close();
       p = open();
       expect(await start()).toEqual(initial);
@@ -138,10 +173,16 @@ for (const mode of ['supplier', 'konektag'] as const)
         }),
       ).rejects.toThrow('offline');
       const events: FrappeProjectionEvent[] = [];
-      const flush = () =>
-        p.engine.flush(async (event) => {
-          events.push(event);
-        });
+      const post = vi.fn(async (target: URL, init: RequestInit) => {
+        expect(target.hostname).toBe(site.toLowerCase() + '.invalid');
+        expect(new Headers(init.headers).get('X-Konektag-Integration-Secret')).toBe('secret-' + site);
+        const event = JSON.parse(String(init.body));
+        expect(event.payload.LegalEntity).toBe('entity-' + site);
+        events.push(event);
+        return Response.json({ message: { event_id: event.event_id, status: 'Received' } });
+      });
+      vi.stubGlobal('fetch', post);
+      const flush = () => p.engine.flush(dispatchRoutedProjection);
       await flush();
       await flush();
       expect(events).toHaveLength(4);
@@ -159,6 +200,7 @@ for (const mode of ['supplier', 'konektag'] as const)
       expect((await p.trips(owner)).history[0].tickets).toEqual(folder.tickets);
     } finally {
       p.close();
+      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true });
     }

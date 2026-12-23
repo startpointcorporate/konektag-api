@@ -7,9 +7,10 @@ Le mode konektag réutilise la création du checkout marchand de POST /api/pay/p
 ## Configuration
 
 - API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.
-- Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_BPS (commission en points de base), BUS_SANDBOX_MERCHANT (UUID du profil de test), BUS_SANDBOX_ENTITY et BUS_SANDBOX_PROFILE (références Frappe approuvées). Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
+- Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_BPS (commission en points de base), les paramètres du réseau ci-dessous. Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
 - Monter le même volume SQLite local /app/bus-sandbox dans les processus API et workers sur le même hôte. Lancer les deux commandes avec le runtime TypeScript du dépôt et BUS_SANDBOX_ENABLED=1. Exemple avec tsx installé dans le projet.
-- Le rôle booking réutilise ERPNEXT_URL et KONEKTAG_INTEGRATION_SECRET de l’intégration commune. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
+- Le rôle booking reprend la destination enregistrée sur la commande. L’API utilise routeKonektagFlow et konektagFrappeSite comme les abonnements. Le profil fournit le pays du compte, l’invité indique sa résidence. Une règle de payment_country_mappings et MARKETPLACE_TRANSACTION_MERCHANTS déterminent le site. Aucun repli sur ERPNEXT_URL. Les anciennes commandes dépourvues de route nécessitent un rapprochement avant envoi.
+- Pour chaque clé de site, le préfixe MARKETPLACE_FRAPPE_<SITE>_ fournit URL, API_KEY, API_SECRET, INTEGRATION_SECRET, LEGAL_ENTITY, REGULATORY_PROFILE et SANDBOX_MERCHANT (profil de paiement de test du réseau). Aucun secret dans la commande. Vérifier la disponibilité de receive_event sur les sites concernés. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
 
 ```sh
 node --import tsx src/infrastructure/scripts/booking-worker.ts booking

@@ -1,14 +1,13 @@
+import { bookingPolicy } from '../../../application/booking/routing.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
 const dev = 'https://dev.konektag.eu';
-export function policy(): Policy {
-  return {
-    mode: process.env.BUS_SANDBOX_MODE as Policy['mode'],
-    bps: Number(process.env.BUS_SANDBOX_BPS),
-    merchant: process.env.BUS_SANDBOX_MERCHANT!,
-    entity: process.env.BUS_SANDBOX_ENTITY!,
-    profile: process.env.BUS_SANDBOX_PROFILE!,
-  };
+export function policy(residence: string) {
+  return bookingPolicy(
+    residence,
+    process.env.BUS_SANDBOX_MODE as Policy['mode'],
+    Number(process.env.BUS_SANDBOX_BPS),
+  );
 }
 function signature(value: string) {
   const key = process.env.BUS_SANDBOX_WEBHOOK_SECRET;

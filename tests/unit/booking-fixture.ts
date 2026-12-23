@@ -1,6 +1,13 @@
 import type { Gateway, Policy } from '../../src/application/booking/engine.ts';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 export const policy = (): Policy => ({
+  route: {
+    residenceCountry: 'CG',
+    paymentCountry: 'CG',
+    site: 'CONGO',
+    slug: 'konektag-cg',
+    timezone: 'Africa/Brazzaville',
+  },
   merchant: 'sandbox',
   entity: 'test',
   profile: 'test',

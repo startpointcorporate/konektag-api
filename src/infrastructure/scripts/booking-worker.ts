@@ -9,8 +9,6 @@ if (role === 'settle') {
   worker.close();
 } else {
   if (role !== 'confirmation' && role !== 'booking') throw Error('INVALID_ROLE');
-  if (role === 'booking' && (!process.env.ERPNEXT_URL || !process.env.KONEKTAG_INTEGRATION_SECRET))
-    throw Error('FRAPPE_INTEGRATION_MISSING');
   for (;;) {
     try {
       if (role === 'confirmation') await worker.deliverPending();
