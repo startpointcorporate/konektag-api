@@ -2,6 +2,8 @@
 
 Le relais vérifie le pair réseau Web Dev. L’API et Frappe ont chacun un environnement unique partagé volontairement. Utiliser des données de test dans Frappe et des destinataires de test. La sandbox fournisseur simule un transporteur sur le même domaine. Aucune API de transporteur réel n’est raccordée.
 
+Le mode konektag réutilise la création du checkout marchand de POST /api/pay/payments et son URL sur PUBLIC_SITE_URL. Le Web redirige vers checkoutUrl sans choisir le moyen de paiement. La page marchande gère le test sandbox. Les URL de retour pointent vers Mes voyages sur le Web Dev.
+
 ## Configuration
 
 - API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.

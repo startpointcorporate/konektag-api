@@ -58,25 +58,28 @@ function checkoutService() {
 }
 export const konektag: Gateway = {
   async open(c) {
-    const { apiPaymentCheckoutService } = await checkoutService();
+    const { createMerchantCheckout } = await import('../../../application/services/pay/merchant-checkout.ts');
     const back =
       dev + (c.language === 'en' ? '/en/account/trips/' : '/compte/mes-voyages/') + '?booking=' + c.id;
-    const result = await apiPaymentCheckoutService.createOrder({
-      merchantProfileId: c.merchant,
-      purpose: 'bus_sandbox',
-      metadata: { holdExpires: c.expires },
-      environment: 'sandbox',
-      merchantTransactionId: c.id,
-      label: 'Konektag Bus (sandbox)',
-      payerIdentity: c.id,
-      currency: c.currency,
-      items: [{ label: 'Bus', quantity: 1, unitAmount: c.amount }],
-      redirectUrls: { successUrl: back, pendingUrl: back, cancelUrl: back },
-    });
-    if (!result.checkoutToken || result.order.environment !== 'sandbox') throw Error('CHECKOUT_UNAVAILABLE');
+    const result = await createMerchantCheckout(
+      {
+        merchantProfileId: c.merchant,
+        purpose: 'merchant_payment',
+        metadata: { holdExpires: c.expires },
+        environment: 'sandbox',
+        merchantTransactionId: c.id,
+        label: 'Konektag Bus (sandbox)',
+        payerIdentity: c.id,
+        currency: c.currency,
+        items: [{ label: 'Bus', quantity: 1, unitAmount: c.amount }],
+        redirectUrls: { successUrl: back, pendingUrl: back, cancelUrl: back },
+      },
+      c.language,
+    );
+    if (!result.checkoutUrl || result.order.environment !== 'sandbox') throw Error('CHECKOUT_UNAVAILABLE');
     return {
       key: result.order.id,
-      url: dev + '/pay/checkout/sandbox/' + encodeURIComponent(result.checkoutToken) + '/?lang=' + c.language,
+      url: result.checkoutUrl,
     };
   },
   async read(c, key) {

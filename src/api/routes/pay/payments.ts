@@ -1,8 +1,8 @@
+import { createMerchantCheckout } from '../../../application/services/pay/merchant-checkout.ts';
 import { entitlementDecisionService, entitlementResponse } from '../../../application/services/entitlement-decision-service.ts';
 import type { RouteHandler } from '../../http';
 import { merchantApiKeyService } from '../../../application/services/merchant-api-key-service.ts';
 import {
-  apiPaymentCheckoutService,
   ApiPaymentValidationError,
   type CreateApiPaymentOrderInput,
 } from '../../../application/services/pay/api-payment-checkout-service.ts';
@@ -80,7 +80,7 @@ export const POST: RouteHandler = async ({ request }) => {
       return new Response(JSON.stringify({ error: 'total and fee are calculated by Konektag' }), { status: 400 });
     }
 
-    const result = await apiPaymentCheckoutService.createOrder({
+    const result = await createMerchantCheckout({
       merchantProfileId: merchant.merchantProfileId,
       environment: merchant.environment,
       merchantTransactionId: typeof transaction_id === 'string' ? transaction_id : '',
@@ -101,18 +101,16 @@ export const POST: RouteHandler = async ({ request }) => {
       subtotalAmount: subtotal === undefined ? undefined : Number(subtotal),
       taxAmount: tax === undefined ? undefined : Number(tax),
       cashbackAmount: cashback === undefined ? 0 : Number(cashback),
-    });
+    }, resolveCheckoutLocale(request, body), request.url);
 
-    if (!result.checkoutToken) {
+    if (!result.checkoutUrl) {
       return new Response(JSON.stringify({
         ...result.order,
         error: 'An order already exists for this merchant transaction ID; its checkout token cannot be reissued.',
       }), { status: 409, headers: { 'Content-Type': 'application/json' } });
     }
 
-    const publicSiteUrl = process.env.PUBLIC_SITE_URL || request.url;
-    const checkoutLocale = resolveCheckoutLocale(request, body);
-    const checkoutUrl = new URL(`/${checkoutLocale}/pay/checkout/?token=${encodeURIComponent(result.checkoutToken)}`, publicSiteUrl).toString();
+    const { checkoutUrl } = result;
     return new Response(JSON.stringify({ ...result.order, checkoutUrl }), {
       status: 201,
       headers: { 'Content-Type': 'application/json' },

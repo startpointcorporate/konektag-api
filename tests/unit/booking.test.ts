@@ -24,6 +24,7 @@ for (const mode of ['supplier', 'konektag'] as const)
     const dir = mkdtempSync(tmpdir() + '/booking-');
     const secret = randomBytes(32).toString('hex');
     vi.stubEnv('BUS_SANDBOX_WEBHOOK_SECRET', secret);
+    vi.stubEnv('PUBLIC_SITE_URL', 'https://checkout.example.invalid');
     let ready = false;
     let now = Date.now();
     const send = vi.fn(async (_: any) => true);
@@ -65,8 +66,17 @@ for (const mode of ['supplier', 'konektag'] as const)
       if (!('status' in initial)) throw Error('premature issuance');
       expect(initial.status).toBe('awaiting_payment');
       expect(new URL(initial.checkoutUrl!).pathname).toBe(
-        mode === 'supplier' ? '/api/public/bus/sandbox/' : '/pay/checkout/sandbox/fixture/',
+        mode === 'supplier' ? '/api/public/bus/sandbox/' : '/en/pay/checkout/',
       );
+      if (mode === 'konektag') {
+        expect(initial.checkoutUrl).toBe('https://checkout.example.invalid/en/pay/checkout/?token=fixture');
+        expect(checkout.createOrder.mock.calls[0][0]).toMatchObject({
+          environment: 'sandbox',
+          redirectUrls: {
+            successUrl: 'https://dev.konektag.eu/en/account/trips/?booking=' + initial.orderReference,
+          },
+        });
+      }
       const id = initial.orderReference;
       Object.assign(config, { mode: mode === 'supplier' ? 'konektag' : 'supplier', bps: 2000 });
       p.close();
