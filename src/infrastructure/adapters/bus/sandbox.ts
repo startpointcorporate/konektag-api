@@ -291,8 +291,9 @@ export class SandboxProvider implements BusProvider {
            SELECT p.hold FROM json_each(?) j
            JOIN purchases p ON p.id=json_extract(j.value,'$.booking')
              AND p.receipt=json_extract(j.value,'$.receipt')
+           JOIN sale_register s ON s.id=p.id AND s.provider=p.provider
+             AND json_extract(s.data,'$.paymentReference')=p.receipt
            JOIN bus_mail m ON m.hold=p.hold AND m.account=0
-             AND m.recipient_hash=json_extract(j.value,'$.contact')
            WHERE p.provider=? AND p.done=1 AND json_extract(p.charge,'$.mode')='konektag'
          )
          SELECT confirmed FROM bookings WHERE (owner=? OR reference IN (SELECT hold FROM linked))

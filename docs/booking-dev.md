@@ -4,6 +4,8 @@ Le relais vérifie le pair réseau Web Dev. L’API et Frappe ont chacun un envi
 
 Le mode konektag utilise Link Pay réseau. L’API émet un lien unique par commande sans identité du payeur. Le worker adresse ce lien au contact invité ou au profil authentifié. La confirmation dans Link Pay exige une session, un KYC valide et le solde de Points K nécessaire. Le site signataire est à la fois réseau et bénéficiaire.
 
+Le lien référence la vente par son identifiant de commande. À la validation du paiement, Link Pay enregistre dans la même transaction cet identifiant et celui du payeur authentifié. Mes voyages rapproche cette transaction terminée avec la vente confirmée et sa référence de paiement. L’adresse de notification sert uniquement aux envois. L’accès par le lien invité est conservé.
+
 ## Configuration
 
 - API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.
