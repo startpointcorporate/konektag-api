@@ -1,3 +1,4 @@
+import { rechargeProviderKeys } from './recharge-providers.ts';
 import { apiPaymentCheckoutService } from './api-payment-checkout-service.ts';
 import { PaymentContextResolutionError, PaymentContextResolver, publicPaymentContext } from './payment-context-resolver.ts';
 import { konektagFrappeSite, routeKonektagFlow, type KonektagSiteRoute } from '../../shared/konektag-site.ts';
@@ -68,6 +69,11 @@ export async function readPointsKCheckout(input: Input, deps: Deps = {}) {
     paymentContextError = error.code;
   }
   return {
+    paymentCountry: state.route.paymentCountry,
+    providerKeys: state.modes.flatMap(mode => {
+      const psp = modeProvider(mode.name);
+      return psp ? rechargeProviderKeys(state.route.paymentCountry, psp.provider) : [];
+    }),
     site: state.route.site, customer: state.customer.name,
     quotation: state.quotation,
     amount: total(state.quotation), currency: state.quotation.currency,
@@ -77,9 +83,14 @@ export async function readPointsKCheckout(input: Input, deps: Deps = {}) {
   };
 }
 
-export async function createPointsKCheckout(input: Input & { modeOfPayment: string }, deps: Deps = {}) {
+export async function createPointsKCheckout(input: Input & { modeOfPayment: string; expectedProviderKey?: string }, deps: Deps = {}) {
   const state = await owned(input, deps);
   if (!state.modes.some(mode => mode.name === input.modeOfPayment)) throw new PointsKCheckoutError('MODE_OF_PAYMENT_NOT_ALLOWED');
+  // The Web key can constrain a checkout, never authorize funding or replace its signed payment context.
+  const selected = modeProvider(input.modeOfPayment);
+  if (input.expectedProviderKey !== undefined && (!selected ||
+      !rechargeProviderKeys(state.route.paymentCountry, selected.provider).includes(input.expectedProviderKey)))
+    throw new PointsKCheckoutError('PROVIDER_CONFIGURATION_NOT_ALLOWED');
   let quotation = state.quotation;
   if (Number(quotation.docstatus) === 0) quotation = await state.site.call('frappe.client.submit', { doc: quotation });
   if (Number(quotation.docstatus) !== 1) throw new PointsKCheckoutError('QUOTATION_NOT_SUBMITTED');
@@ -140,6 +151,7 @@ export async function createPointsKCheckout(input: Input & { modeOfPayment: stri
     metadata: { erpnextPointsK: { version: 1, site: state.route.site, customer: state.customer.name,
       quotation: quotation.name, salesOrder: salesOrder.name, paymentRequest: paymentRequest.name,
       itemCode: item.item_code, quantityK: n(item.qty), modeOfPayment: input.modeOfPayment,
+      ...(input.expectedProviderKey && { expectedProviderKey: input.expectedProviderKey }),
       provider: psp.provider, paymentMethod: psp.paymentMethod } },
   });
   return { ...references, provider: psp.provider, paymentMethod: psp.paymentMethod, amountMinor: amount,

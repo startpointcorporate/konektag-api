@@ -140,6 +140,9 @@ documentKycAdmin(paths);
 documentAuthMe(paths);
 documentSaasTrial(paths);
 documentBusSearch(paths);
+paths['/api/points-k/checkout'].get.description += ' paymentCountry and providerKeys identify configured network providers by logical key. No credentials are returned.';
+paths['/api/points-k/checkout'].post.parameters.push({ name:'X-Recharge-Provider-Key', in:'header',
+  required:false, schema:{type:'string'}, description:'Optional configuration constraint checked against the routed network, payment mode and signed funding selection. Does not grant payment authorization.' });
 paths['/api/account/pending-transactions'].get.parameters = [{
   name: 'type', in: 'query', required: false, schema: { type: 'string', enum: ['payment_link'] },
   description: 'Read-only list of active Link Pay requests saved by the authenticated payer or issued for their subscription. Returns transactions with slug, label, description, totalAmount in minor units, currency, quantityK, expiresAt and sandbox.'
