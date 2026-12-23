@@ -5,7 +5,7 @@ import { Engine, type Charge, type Gateway, type Policy } from '../../../applica
 import { supplier, konektag, verified, policy, paidGuestBookings } from './payments.ts';
 import { recordFrappeSale } from '../../../application/booking/close.ts';
 type Input = { names: string[]; buyer: Buyer };
-type Selection = { owner: string; q: BusSearchRequest; short: boolean };
+type Selection = { owner: string; q: BusSearchRequest; short: boolean; renewal?: string };
 type Offer = import('../../../application/bus/contracts.ts').BusProviderDeparture;
 import { PaymentMail } from './payment-mail.ts';
 import { TicketMail } from './ticket-mail.ts';
@@ -78,6 +78,9 @@ export class SandboxProvider implements BusProvider {
         seats INTEGER NOT NULL, expiry INTEGER NOT NULL, hold TEXT NOT NULL,
         confirmed TEXT, purge INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS bus_renewals (
+        purchase TEXT PRIMARY KEY, replacement TEXT UNIQUE NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS bus_resume_links (
         owner TEXT NOT NULL, purchase TEXT NOT NULL, expiry INTEGER NOT NULL,
         PRIMARY KEY(owner, purchase)
@@ -99,7 +102,7 @@ export class SandboxProvider implements BusProvider {
       {
         offers: ({ q }) => this.schedule(q),
         available: (offer) => offer.availableSeats > 0,
-        hold: ({ owner, q, short }, offer) => this.reserve(owner, q, offer.reference, short),
+        hold: ({ owner, q, short, renewal }, offer) => this.reserve(owner, q, offer.reference, short, renewal),
         issue: async (c, { names }) => {
           if (!(await this.ready(c))) return null;
           // Payment can be observed after the hold expired. Never issue over capacity.
@@ -197,11 +200,54 @@ export class SandboxProvider implements BusProvider {
     if (offer.availableSeats < q.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
     return this.engine.hold({ owner, q, short }, offer);
   }
-  private async reserve(owner: string, q: BusSearchRequest, reference: string, short: boolean) {
+  private replacement(id: string) {
+    const row = this.db.prepare(`SELECT b.hold,b.expiry,p.id FROM bus_renewals r
+      JOIN bookings b ON b.reference=r.replacement LEFT JOIN purchases p ON p.hold=b.reference
+      WHERE r.purchase=?`).get(id);
+    if (row?.id) throw new BusFailure(409, 'ORDER_REPLACED');
+    if (row && Number(row.expiry) > this.now()) return JSON.parse(String(row.hold)) as BusHold;
+  }
+  async renew(owner: string, id: string, date?: string) {
+    const row = this.db.prepare(`SELECT b.hold,p.input FROM purchases p JOIN bookings b ON b.reference=p.hold
+      WHERE p.id=? AND b.owner=? AND p.provider=? AND b.expiry<=? AND b.purge>?
+      AND p.receipt IS NULL AND p.done IS NULL AND json_extract(p.input,'$.buyer.account')=1`)
+      .get(id, owner, this.id, this.now(), this.now());
+    if (!row) throw new BusFailure(404, 'ORDER_NOT_FOUND');
+    // Reconcile Link Pay even after expiry before allocating another seat block.
+    try {
+      await this.engine.resume(id, owner);
+      throw new BusFailure(409, 'ALREADY_PAID');
+    } catch (error) {
+      if (!(error instanceof Error && error.message === 'EXPIRED')) throw error;
+    }
+    const original: BusHold = JSON.parse(String(row.hold));
+    const passengers: string[] = JSON.parse(String(row.input)).names;
+    const requested = date ?? original.query.date;
+    if (Date.parse(original.departure.departureTime) <= this.now() && requested <= original.query.date)
+      throw new BusFailure(400, 'NEW_DATE_REQUIRED');
+    const existing = this.replacement(id);
+    if (existing && existing.query.date !== requested) throw new BusFailure(409, 'ORDER_REPLACED');
+    if (existing) return { ...existing, passengers };
+    const selection: Selection = { owner, q: { ...original.query, date: requested, scenario: 'success' }, short: false, renewal: id };
+    const offer = (await this.engine.offers(selection)).departures.find(d =>
+      d.carrier === original.departure.carrier &&
+      d.departureTime === requested + original.departure.departureTime.slice(10));
+    if (!offer) throw new BusFailure(404, 'DEPARTURE_NOT_FOUND');
+    if (offer.availableSeats < original.query.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
+    return { ...await this.engine.hold(selection, offer), passengers };
+  }
+  private async reserve(owner: string, q: BusSearchRequest, reference: string, short: boolean, renewal?: string) {
     const schedule = await this.timetable.search(q);
     const d = schedule.departures.find((x) => x.reference === reference);
     if (!d || Date.parse(d.departureTime) <= this.now()) throw new BusFailure(404, 'DEPARTURE_NOT_FOUND');
     return this.atomic(() => {
+      if (renewal) {
+        const existing = this.replacement(renewal);
+        if (existing && existing.query.date !== q.date) throw new BusFailure(409, 'ORDER_REPLACED');
+        if (existing) return existing;
+        if (!this.db.prepare('SELECT 1 FROM purchases WHERE id=? AND receipt IS NULL AND done IS NULL').get(renewal))
+          throw new BusFailure(409, 'ALREADY_PAID');
+      }
       const key = inventory(q, reference);
       const n = d.availableSeats - this.used(key);
       if (n < q.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
@@ -219,6 +265,7 @@ export class SandboxProvider implements BusProvider {
       this.db
         .prepare('INSERT INTO bookings VALUES(?,?,?,?,?,?,NULL,?)')
         .run(hold.holdReference, owner, key, q.travelers, expiry, JSON.stringify(hold), expiry + 86400000);
+      if (renewal) this.db.prepare('INSERT OR REPLACE INTO bus_renewals VALUES(?,?)').run(renewal, hold.holdReference);
       return hold;
     });
   }
@@ -252,6 +299,7 @@ export class SandboxProvider implements BusProvider {
     await this.engine.webhook(verified(body, sig));
   }
   async process() {
+    this.db.prepare('DELETE FROM bus_renewals WHERE purchase NOT IN (SELECT id FROM purchases)').run();
     this.db.prepare('DELETE FROM bus_resume_links WHERE expiry<=?').run(this.now());
     this.db
       .prepare('DELETE FROM bus_documents WHERE hold IN (SELECT hold FROM bus_mail WHERE expires<=?)')
@@ -317,7 +365,11 @@ export class SandboxProvider implements BusProvider {
     const now = this.now();
     const receipts = new Map(paid.map(item => [item.booking, item.receipt]));
     for (const row of this.db.prepare(`
-      SELECT b.hold,b.owner,p.id,p.session,p.receipt,b.expiry FROM bookings b
+      SELECT b.hold,b.owner,p.id,p.session,p.receipt,b.expiry,
+        json_extract(source.input,'$.names') AS names, json_extract(p.input,'$.buyer.account') AS registered
+      FROM bookings b
+      LEFT JOIN bus_renewals renewal ON renewal.replacement=b.reference
+      LEFT JOIN purchases source ON source.id=renewal.purchase AND source.owner=b.owner
       LEFT JOIN purchases p ON p.hold=b.reference AND p.provider=?
       LEFT JOIN bus_resume_links r ON r.purchase=p.id AND r.owner=? AND r.expiry>?
       WHERE b.confirmed IS NULL AND p.done IS NULL AND b.purge>?
@@ -329,11 +381,20 @@ export class SandboxProvider implements BusProvider {
       const receipt = receipts.get(String(row.id));
       if (!own && row.receipt && receipt !== row.receipt) continue;
       const paidAlready = Boolean(row.receipt || receipt);
-      if (!paidAlready && Number(row.expiry) <= now) continue;
+
       const { query, departure, expiresAt, holdReference } = JSON.parse(String(row.hold)) as BusHold;
       const trip = { query, departure, expiresAt };
+      if (!paidAlready && Number(row.expiry) <= now) {
+        if (account && own && row.id && row.registered &&
+          !this.db.prepare(`SELECT 1 FROM bus_renewals r JOIN bookings h ON h.reference=r.replacement
+            LEFT JOIN purchases next ON next.hold=h.reference WHERE r.purchase=? AND (h.expiry>? OR next.id IS NOT NULL)`)
+            .get(row.id, now))
+          result.pending.push({ ...trip, status: 'expired', orderReference: String(row.id) });
+        continue;
+      }
       if (!row.id) {
-        result.pending.push({ ...trip, status: 'awaiting_passengers', holdReference, contactRequired: !account });
+        result.pending.push({ ...trip, status: 'awaiting_passengers', holdReference, contactRequired: !account,
+          ...(account && own && row.names ? { passengers: JSON.parse(String(row.names)) } : {}) });
       } else if (paidAlready) {
         result.pending.push({ ...trip, status: 'paid_pending_confirmation' });
       } else {

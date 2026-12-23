@@ -15,7 +15,7 @@ function validationError(fields: Record<string, string>) {
   return Response.json({ error: 'INVALID_BUS_SEARCH', fields }, { status: 400 });
 }
 
-function validDate(value: string) {
+export function validDate(value: string) {
   if (!DATE_PATTERN.test(value)) return false;
   const [year, month, day] = value.split('-').map(Number);
   const parsed = new Date(Date.UTC(year, month - 1, day));

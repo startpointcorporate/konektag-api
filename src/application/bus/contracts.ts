@@ -66,7 +66,8 @@ export interface BusOrder extends BusHold {
   tickets: Array<{ reference: string; passenger: string }>;
 }
 export type BusPendingTrip = Pick<BusHold, 'query' | 'departure' | 'expiresAt'> & {
-  status: 'awaiting_passengers' | 'awaiting_payment' | 'paid_pending_confirmation';
+  passengers?: string[];
+  status: 'expired' | 'awaiting_passengers' | 'awaiting_payment' | 'paid_pending_confirmation';
   holdReference?: string;
   orderReference?: string;
   checkoutUrl?: string;
@@ -81,6 +82,7 @@ export interface BusTrips {
 // Each carrier adapter owns its API calls and maps its identifiers to this contract.
 export interface BusProvider extends BusSearchProvider {
   hold(owner: string, request: BusSearchRequest, reference: string, short: boolean): Promise<BusHold>;
+  renew?(owner: string, order: string, date?: string): Promise<BusHold & { passengers: string[] }>;
   checkout(
     owner: string,
     hold: string,
