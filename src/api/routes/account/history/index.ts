@@ -26,7 +26,14 @@ export const GET:RouteHandler=async({request,locals})=>{
       WHEN COALESCE(ko.status,ft.status)='pending' THEN 'PENDING' WHEN ft.status='failed' THEN 'FAILED'
       WHEN COALESCE(ko.status,ft.status) IN ('completed','reversed') THEN 'COMPLETED' ELSE 'FAILED' END AS status,
     COALESCE(ft.business_reference,ko.operation_key) AS business_reference,COALESCE(pc.currency,consumption.transaction_currency) AS original_currency,COALESCE(pc.confirmed_minor,consumption.transaction_amount_minor) AS original_amount_minor,
-    pc.provider AS original_provider,le.id::text AS stable_id
+    pc.provider AS original_provider,le.id::text AS stable_id,
+    CASE WHEN le.entry_side='debit' THEN (
+      SELECT NULLIF(btrim(ci.service_description),'')
+      FROM konektag.link_pay_network_transactions lp
+      JOIN konektag.checkout_intents ci ON ci.id=lp.checkout_intent_id
+      WHERE lp.k_operation_id=le.k_operation_id AND lp.payer_user_id=$2
+      LIMIT 1
+    ) END AS payment_description
    FROM konektag.ledger_entries le
    LEFT JOIN konektag.financial_transactions ft ON ft.id=le.transaction_id
    LEFT JOIN konektag.k_operations ko ON ko.id=le.k_operation_id
@@ -53,7 +60,7 @@ export const GET:RouteHandler=async({request,locals})=>{
       ELSE 'FAILED' END,
     'POINTS-ACQ-'||o.id::text,
     o.currency,o.subtotal_amount,
-    COALESCE(attempt.provider,o.settlement_provider,o.order_metadata #>> '{erpnextPointsK,provider}'),o.id::text
+    COALESCE(attempt.provider,o.settlement_provider,o.order_metadata #>> '{erpnextPointsK,provider}'),o.id::text,NULL::text
    FROM konektag.api_payment_orders o
    LEFT JOIN LATERAL (SELECT a.state,a.provider FROM konektag.payment_provider_attempts a
     WHERE a.source_type='api_payment' AND a.source_id::text=o.id::text
@@ -84,6 +91,7 @@ export const GET:RouteHandler=async({request,locals})=>{
      date:evidence?.valuedAt??null,kind:'INDICATIVE'},
     original:w.original_currency?{amountMinor:Number(w.original_amount_minor),currency:w.original_currency,
      provider:w.original_provider}:{amountMinor:null,currency:null,provider:null},
+    ...(w.payment_description ? {description:w.payment_description} : {}),
     reference:w.business_reference||w.source_id,status,counterparty:w.counterparty||null,
     operationId:w.operation_id,sourceType:w.source_type};
   });

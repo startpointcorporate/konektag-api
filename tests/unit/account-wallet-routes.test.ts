@@ -52,6 +52,17 @@ describe('account wallet read contracts',()=>{
    original:{amountMinor:null,currency:null,provider:null},value:{source:'static_fallback',date:null,kind:'INDICATIVE'}}],pagination:{limit:10,offset:0,total:1}});
  });
 
+ it('returns the original Link Pay description alongside the ledger reference',async()=>{
+  mocks.query.mockResolvedValueOnce({rows:[{country:'FR'}]}).mockResolvedValueOnce({rows:[{
+   operation_type:'payment',direction:'debit',quantity_k:'69',business_reference:'points-consumption:abc',
+   payment_description:'Pointe-Noire → Brazzaville · 3 voyageurs',total:1
+  }]});
+  mocks.rate.mockResolvedValue(1);
+  const response=await history(context('/api/account/history'));
+  expect(await response.json()).toMatchObject({items:[{description:'Pointe-Noire → Brazzaville · 3 voyageurs',
+    quantityK:-69,reference:'points-consumption:abc'}]});
+ });
+
  it('uses the country default consistently before any preference is saved',async()=>{
   mocks.query.mockResolvedValueOnce({rows:[{country:'CG',preferred_currency:null}]}).mockResolvedValueOnce({rows:[]});mocks.rate.mockResolvedValue(655.957);
   const response=await history(context('/api/account/history'));expect(response.status).toBe(200);
