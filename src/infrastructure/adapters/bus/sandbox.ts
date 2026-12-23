@@ -7,6 +7,7 @@ import { recordFrappeSale } from '../../../application/booking/close.ts';
 type Input = { names: string[]; buyer: Buyer };
 type Selection = { owner: string; q: BusSearchRequest; short: boolean };
 type Offer = import('../../../application/bus/contracts.ts').BusProviderDeparture;
+import { PaymentMail } from './payment-mail.ts';
 import { TicketMail } from './ticket-mail.ts';
 import type { sendEmail } from '../../../application/services/resend-service.ts';
 import type { Buyer } from '../../../application/bus/contracts.ts';
@@ -30,6 +31,7 @@ const inventory = (q: BusSearchRequest, departure: string) =>
 export class SandboxProvider implements BusProvider {
   readonly id = 'sandbox';
   private readonly timetable = new DemoBusSearchProvider();
+  private readonly paymentMail: PaymentMail;
   private readonly mail: TicketMail;
   private readonly db: DatabaseSync;
   readonly engine: Engine<
@@ -63,6 +65,7 @@ export class SandboxProvider implements BusProvider {
       );
       CREATE INDEX IF NOT EXISTS by_owner ON bookings(owner);
       CREATE INDEX IF NOT EXISTS by_departure ON bookings(departure);`);
+    this.paymentMail = new PaymentMail(this.db, this.now, gateways.konektag, send);
     this.mail = new TicketMail(this.db, this.now, send);
     this.engine = new Engine<
       Selection,
@@ -268,6 +271,7 @@ export class SandboxProvider implements BusProvider {
       .all(this.now())) {
       await this.mail.deliver(String(row.owner), String(row.hold), this.id);
     }
+    await this.paymentMail.deliverPending(this.id);
   }
   async tickets(owner: string, token: string) {
     return this.mail.read(owner, token, this.id);

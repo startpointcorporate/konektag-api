@@ -92,6 +92,7 @@ for (const mode of ['supplier', 'konektag'] as const)
         paymentMethod: 'sandbox',
         environment: 'sandbox',
         state: 'pending',
+        expiresAt: new Date(now + 600000).toISOString(),
         paidAt: new Date(now).toISOString(),
         currency: 'XAF',
         subtotalAmount: 45000,
@@ -136,6 +137,31 @@ for (const mode of ['supplier', 'konektag'] as const)
       p.close();
       p = open();
       expect(await start()).toEqual(initial);
+      if (mode === 'konektag') {
+        order.state = 'processing';
+        await p.deliverPending();
+        expect(send).not.toHaveBeenCalled();
+        order.state = 'pending';
+        now += 31000;
+        send.mockResolvedValueOnce(false);
+        await Promise.all([p.deliverPending(), p.deliverPending()]);
+        expect(send).toHaveBeenCalledTimes(1);
+        now += 31000;
+        p.close();
+        p = open();
+      }
+      await Promise.all([p.deliverPending(), p.deliverPending()]);
+      await p.deliverPending();
+      if (mode === 'konektag') {
+        expect(send).toHaveBeenCalledTimes(2);
+        const mail = send.mock.calls[0][0];
+        expect(mail).toEqual(send.mock.calls[1][0]);
+        expect(mail).toMatchObject({ to: buyer.email, idempotencyKey: 'bus-payment-' + id });
+        expect(mail.html).toContain('href="' + initial.checkoutUrl + '"');
+        expect(mail.html).not.toContain('/billets/');
+        expect(mail.attachments).toBeUndefined();
+      } else expect(send).not.toHaveBeenCalled();
+      send.mockClear();
       expect((await p.trips(owner)).upcoming).toHaveLength(0);
       await expect(p.resume('other', id)).rejects.toThrow('OWNER');
       const receipt = { id, amount: 45000, currency: 'XAF', reference: 'TEST-' + id, timestamp: Date.now() };

@@ -21,6 +21,10 @@ node --import tsx src/infrastructure/scripts/booking-worker.ts confirmation
 
 POST /api/public/bus/orders conserve le corps initial. La réponse contient la commande avec billets ou un état awaiting_payment avec checkoutUrl ou paid_pending_confirmation. Reposter orderReference sous la même identité pour lire et reprendre. Le simulateur signe le reçu côté serveur. Le retour navigateur ne transmet aucun statut de paiement. La lecture Konektag contrôle le marchand, la transaction, la devise et le montant hors frais du checkout. Le mode, les conditions commerciales et les références sont persistés par commande.
 
+Le rôle `confirmation` traite aussi les demandes de paiement. Quand Konektag encaisse, la session de checkout persistée déclenche un e-mail distinct en français ou anglais avec le lien exact du checkout marchand. Le worker vérifie le bénéficiaire, la commande, les montants, la devise et l’état `pending` avant envoi. Il retient la première échéance entre le blocage et le checkout. La table `bus_payment_mail` suit les tentatives sans recopier le destinataire ni le lien. En cas d’échec, le worker réessaie après 30 secondes avec la même clé Resend tant que le paiement reste attendu et le lien valide. Quand le transporteur encaisse, le Web redirige directement vers son checkout.
+
+En recette, attendre un seul e-mail de paiement pour un checkout Konektag en attente, aucun pour le checkout transporteur et, dans les deux cas, un seul e-mail de billets après confirmation. Vérifier séparément la réception en boîte et le statut d’acceptation par Resend.
+
 Le transporteur doit utiliser l’identifiant de commande comme clé d’émission. L’enregistrement du dossier et de la notification partage une transaction. Le rôle confirmation traite les lignes en attente après commit. POST /api/public/bus/retry relance une tentative échouée sous la même identité. La clé Resend est stable. L’accès invité utilise le fragment du lien, celui du compte exige le titulaire. Ne jamais journaliser de lien complet.
 
 ## Rapprochement de test

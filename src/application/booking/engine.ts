@@ -24,6 +24,7 @@ export type Receipt = { id: string; amount: number; currency: string; reference:
 export type Session = { url: string; key: string };
 export interface Gateway {
   open(c: Charge): Promise<Session>;
+  paymentDeadline?(c: Charge, key: string): Promise<number | null>;
   read(c: Charge, key: string): Promise<Receipt | null>;
 }
 export type Pending = {

@@ -1,7 +1,7 @@
 import { openSandboxCheckout } from './carrier.ts';
 import { bookingPolicy } from '../../../application/booking/routing.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
+import type { Charge, Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
 const dev = 'https://dev.konektag.eu';
 export function policy() {
   if (
@@ -64,7 +64,30 @@ async function networkCheckout(merchant: string) {
     throw Error('CHECKOUT_BENEFICIARY_MISMATCH');
   return apiPaymentCheckoutService;
 }
+async function verifiedOrder(c: Charge, key: string) {
+  const apiPaymentCheckoutService = await networkCheckout(c.merchant);
+  const order = await apiPaymentCheckoutService.getOrder(key, { merchantProfileId: c.merchant });
+  if (
+    order.id !== key ||
+    order.purpose !== 'merchant_payment' ||
+    (order.state === 'paid' && order.paymentMethod !== 'sandbox') ||
+    order.environment !== 'sandbox' ||
+    order.merchantTransactionId !== c.id ||
+    order.amountUnit === 'MINOR' ||
+    Number(order.subtotalAmount) !== c.amount ||
+    Number(order.totalAmount) !== c.amount + Number(order.feeAmount) ||
+    Number(order.taxAmount) !== 0 ||
+    order.currency !== c.currency
+  )
+    throw Error('MISMATCH');
+  return order;
+}
 export const konektag: Gateway = {
+  async paymentDeadline(c, key) {
+    const order = await verifiedOrder(c, key);
+    if (order.state !== 'pending' || !order.expiresAt) return null;
+    return Math.min(c.expires, Date.parse(order.expiresAt));
+  },
   async open(c) {
     await networkCheckout(c.merchant);
     const { createMerchantCheckout } = await import('../../../application/services/pay/merchant-checkout.ts');
@@ -100,21 +123,7 @@ export const konektag: Gateway = {
     };
   },
   async read(c, key) {
-    const apiPaymentCheckoutService = await networkCheckout(c.merchant);
-    const order = await apiPaymentCheckoutService.getOrder(key, { merchantProfileId: c.merchant });
-    if (
-      order.id !== key ||
-      order.purpose !== 'merchant_payment' ||
-      (order.state === 'paid' && order.paymentMethod !== 'sandbox') ||
-      order.environment !== 'sandbox' ||
-      order.merchantTransactionId !== c.id ||
-      order.amountUnit === 'MINOR' ||
-      Number(order.subtotalAmount) !== c.amount ||
-      Number(order.totalAmount) !== c.amount + Number(order.feeAmount) ||
-      Number(order.taxAmount) !== 0 ||
-      order.currency !== c.currency
-    )
-      throw Error('MISMATCH');
+    const order = await verifiedOrder(c, key);
     return order.state === 'paid'
       ? {
           id: order.merchantTransactionId,
