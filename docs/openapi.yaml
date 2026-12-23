@@ -19140,6 +19140,9 @@ paths:
                             - COMPLETED
                             - FAILED
                             - CANCELLED
+                        description:
+                          type: string
+                          description: Original Link Pay description for the payer, when available.
                         counterparty:
                           type:
                             - string
