@@ -192,6 +192,17 @@ it('uses the carrier network without requesting buyer residence and rejects a di
   };
   const config = await bookingPolicy('konektag', 'free_price', policy().contract, deps);
   expect(config.route).toMatchObject({ site: 'CONGO', paymentCountry: 'CG' });
+  const alias = {
+    ...env,
+    MARKETPLACE_TRANSACTION_MERCHANTS: JSON.stringify({ 'konektag-cg': { site: 'KONEKTAG_CG' } }),
+    MARKETPLACE_FRAPPE_KONEKTAG_CG_URL: env.MARKETPLACE_FRAPPE_CONGO_URL,
+    MARKETPLACE_FRAPPE_KONEKTAG_CG_API_KEY: 'fixture',
+    MARKETPLACE_FRAPPE_KONEKTAG_CG_API_SECRET: 'fixture',
+  };
+  const resolve = () => bookingPolicy('konektag', 'free_price', policy().contract, { ...deps, env: alias });
+  expect((await resolve()).route).toEqual(config.route);
+  alias.MARKETPLACE_FRAPPE_KONEKTAG_CG_URL = 'https://other.invalid';
+  await expect(resolve()).rejects.toThrow('CONTRACT_SITE_MISMATCH');
   await expect(
     bookingPolicy('supplier', 'commission', { ...policy().contract, site: 'EUROPE' }, deps),
   ).rejects.toThrow('CONTRACT_SITE_MISMATCH');

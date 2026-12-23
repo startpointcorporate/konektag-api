@@ -14,9 +14,17 @@ export async function bookingPolicy(
   const providerCountry = countryCodeFromInput(contract.providerCountry);
   if (!providerCountry || !contract.company.trim()) throw Error('CONTRACT_MISSING');
   const network = await routeKonektagFlow('booking-checkout', providerCountry, deps);
-  if (network.site !== contract.site) throw Error('CONTRACT_SITE_MISMATCH');
-  const route = network;
   const env = deps.env ?? process.env;
+  const route = { ...network, site: contract.site };
+  if (network.site !== contract.site) {
+    // Subscriptions use KONEKTAG_CG. Link Pay and the signed contract use CONGO.
+    if (providerCountry !== 'CG' || network.paymentCountry !== 'CG' ||
+        network.site !== 'KONEKTAG_CG' || contract.site !== 'CONGO' ||
+        !env.MARKETPLACE_FRAPPE_CONGO_URL ||
+        env.MARKETPLACE_FRAPPE_KONEKTAG_CG_URL !== env.MARKETPLACE_FRAPPE_CONGO_URL)
+      throw Error('CONTRACT_SITE_MISMATCH');
+    konektagFrappeSite(network, env);
+  }
   konektagFrappeSite(route, env);
   return { mode, commercial, route, contract: { ...contract, providerCountry } };
 }
