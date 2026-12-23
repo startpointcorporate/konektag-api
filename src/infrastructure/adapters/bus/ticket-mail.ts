@@ -1,3 +1,4 @@
+import { ConfirmationService } from '../../../application/booking/confirmation.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { sendEmail } from '../../../application/services/resend-service.ts';
@@ -10,14 +11,24 @@ const escape = (s: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
-export function ticketMessage(order: BusOrder, reference: string, token: string) {
+export function ticketMessage(
+  order: BusOrder,
+  reference: string,
+  token: string,
+  language: 'fr' | 'en' = 'fr',
+) {
   const d = order.departure;
-  const local = new Intl.DateTimeFormat('fr-FR', {
+  const local = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', {
     timeZone: 'Africa/Brazzaville',
     dateStyle: 'long',
     timeStyle: 'short',
   }).format(new Date(d.departureTime));
   const href = 'https://dev.konektag.eu/marketplace/bus/billets/#' + token;
+  if (language === 'en')
+    return {
+      subject: 'Konektag · Test booking ' + reference,
+      html: `<div lang="en"><h1>Test booking confirmed</h1><p>${escape(reference)}</p><p>${escape(order.query.origin)} → ${escape(order.query.destination)} · ${local} · ${order.tickets.length} passengers</p><a href="${href}">View tickets</a><p>Private link valid until 24 hours after arrival. Test tickets are not valid for travel.</p></div>`,
+    };
   return {
     subject: 'Konektag · Confirmation de test ' + reference,
     html: `<div lang="fr" style="max-width:560px;margin:16px auto;font:16px/1.6 Arial;color:#241743">
@@ -28,7 +39,7 @@ export function ticketMessage(order: BusOrder, reference: string, token: string)
  <p>Départ le ${local} (heure du Congo)<br>${escape(d.carrier)}<br>Nombre de voyageurs : ${order.query.travelers}</p>
  <p><a href="${href}" style="display:inline-block;background:#50259a;color:white;border-radius:10px;padding:12px 20px;text-decoration:none">Voir mes billets</a></p>
  <p>Ce lien personnel expire 24 heures après l’arrivée. Ne le transférez pas.</p>
- <small>Démonstration Konektag · Aucun paiement. Ces billets ne permettent pas de voyager.</small></div>`,
+ <small>Démonstration Konektag · Paiement de test. Ces billets ne permettent pas de voyager.</small></div>`,
   };
 }
 export class TicketMail {
@@ -45,6 +56,13 @@ export class TicketMail {
  status TEXT NOT NULL, created INTEGER NOT NULL, attempted INTEGER, attempts INTEGER NOT NULL DEFAULT 0
  );
  CREATE INDEX IF NOT EXISTS mail_created ON bus_mail(created);`);
+    if (
+      !db
+        .prepare('PRAGMA table_info(bus_mail)')
+        .all()
+        .some((col) => col.name === 'language')
+    )
+      db.exec("ALTER TABLE bus_mail ADD COLUMN language TEXT DEFAULT 'fr'");
   }
   // Enqueue in the same SQLite transaction as the immutable order and its tickets.
   enqueue(order: BusOrder, buyer: Buyer) {
@@ -52,10 +70,10 @@ export class TicketMail {
     const count = this.db
       .prepare('SELECT count(*) AS n FROM bus_mail WHERE recipient_hash=? AND created>?')
       .get(digest(buyer.email.toLowerCase()), this.now() - 3600000);
-    if (Number(count!.n) >= 8) throw new BusFailure(429, 'MAIL_LIMIT');
+    const limited = Number(count!.n) >= 8;
     this.db
       .prepare(
-        "INSERT INTO bus_mail(hold,recipient,recipient_hash,account,digest,pending_token,expires,status,created) VALUES(?,?,?,?,?,?,?,'pending',?)",
+        'INSERT INTO bus_mail(hold,recipient,recipient_hash,account,digest,pending_token,expires,status,created,language) VALUES(?,?,?,?,?,?,?,?,?,?)',
       )
       .run(
         order.holdReference,
@@ -65,7 +83,9 @@ export class TicketMail {
         digest(token),
         token,
         Date.parse(order.departure.arrivalTime) + 86400000,
+        limited ? 'failed' : 'pending',
         this.now(),
+        buyer.language || 'fr',
       );
   }
   state(hold: string): Delivery | undefined {
@@ -86,6 +106,15 @@ export class TicketMail {
     if (retry && this.state(hold) !== 'failed') return this.state(hold)!;
     if (row.status === 'sent') return 'sent' as const;
     if (Number(row.expires) <= now) throw new BusFailure(410, 'LINK_EXPIRED');
+    if (
+      retry &&
+      Number(
+        this.db
+          .prepare('SELECT count(*) AS n FROM bus_mail WHERE recipient_hash=? AND attempted>?')
+          .get(row.recipient_hash, now - 3600000)!.n,
+      ) >= 8
+    )
+      throw new BusFailure(429, 'MAIL_LIMIT');
     if (retry && Number(row.attempts) >= 5) throw new BusFailure(429, 'MAIL_LIMIT');
     const claimed = this.db
       .prepare(
@@ -98,10 +127,16 @@ export class TicketMail {
     const ref = provider + '~' + order.orderReference;
     let sent = false;
     try {
-      sent = await this.send({
-        to: String(row.recipient),
-        idempotencyKey: 'bus-order/' + ref,
-        ...ticketMessage(order, ref, provider + '~' + String(row.pending_token)),
+      const service = new ConfirmationService(
+        { bus: (e) => ticketMessage(order, e.reference, e.access, e.language) },
+        this.send,
+      );
+      sent = await service.handle({
+        product: 'bus',
+        reference: ref,
+        recipient: String(row.recipient),
+        language: row.language === 'en' ? 'en' : 'fr',
+        access: provider + '~' + String(row.pending_token),
       });
     } catch {
       sent = false;

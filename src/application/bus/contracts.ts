@@ -56,7 +56,7 @@ export interface BusHold {
   query: BusRoute;
   departure: BusDeparture;
 }
-export type Buyer = { email: string; account: boolean };
+export type Buyer = { email: string; account: boolean; language?: 'fr' | 'en' };
 export type Delivery = 'pending' | 'sent' | 'failed';
 export interface BusOrder extends BusHold {
   emailStatus?: Delivery;
@@ -72,6 +72,14 @@ export interface BusTrips {
 // Each carrier adapter owns its API calls and maps its identifiers to this contract.
 export interface BusProvider extends BusSearchProvider {
   hold(owner: string, request: BusSearchRequest, reference: string, short: boolean): Promise<BusHold>;
+  checkout(
+    owner: string,
+    hold: string,
+    passengers: string[],
+    buyer: Buyer,
+  ): Promise<BusOrder | import('../booking/engine.ts').Pending>;
+  resume(owner: string, id: string): Promise<BusOrder | import('../booking/engine.ts').Pending>;
+  webhook(body: string, sig: string): Promise<void>;
   confirm(owner: string, hold: string, passengers: string[], buyer?: Buyer): Promise<BusOrder>;
   tickets(owner: string, token: string): Promise<BusOrder>;
   retry(owner: string, hold: string): Promise<Delivery>;

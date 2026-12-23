@@ -30,6 +30,16 @@ export function journey(
         return json({ emailStatus: await provider.retry(owner, data.holdReference) });
       }
       if (operation === 'orders') {
+        if (Object.keys(data).length === 1 && typeof data.orderReference === 'string')
+          return json(await provider.resume(owner, data.orderReference));
+        if (
+          Object.keys(data).length === 2 &&
+          typeof data.notification === 'string' &&
+          typeof data.signature === 'string'
+        ) {
+          await provider.webhook(data.notification, data.signature);
+          return json({ accepted: true });
+        }
         const account = ctx.request.headers.get('x-bus-account') === '1';
         const email = typeof data.email === 'string' ? data.email.trim() : '';
         if (email.length > 254 || !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(email))
@@ -47,11 +57,11 @@ export function journey(
         )
           throw new BusFailure(400, 'INVALID_PASSENGERS');
         return json(
-          await provider.confirm(
+          await provider.checkout(
             owner,
             holdReference,
             passengers.map((n: string) => n.trim()),
-            { email, account },
+            { email, account, language: ctx.request.headers.get('x-bus-language') === 'en' ? 'en' : 'fr' },
           ),
         );
       }
@@ -68,6 +78,13 @@ export function journey(
       if (query instanceof Response) return query;
       return json(await provider.hold(owner, query, reference, short === true), 201);
     } catch (error) {
+      if (error instanceof Error) {
+        if (error.message === 'EXPIRED') return json({ error: 'HOLD_EXPIRED' }, 410);
+        if (['OWNER', 'UNKNOWN_ORDER'].includes(error.message))
+          return json({ error: 'ORDER_NOT_FOUND' }, 404);
+        if (['SIGNATURE', 'TIMESTAMP', 'MISMATCH'].includes(error.message))
+          return json({ error: 'INVALID_NOTIFICATION' }, 400);
+      }
       if (error instanceof BusFailure) return json({ error: error.code }, error.status);
       if (error instanceof BusSearchUnavailableError) return json({ error: error.code }, 503);
       return json({ error: 'BUS_PROVIDER_UNAVAILABLE' }, 503);

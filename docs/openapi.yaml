@@ -12032,12 +12032,15 @@ paths:
   /api/public/bus/orders:
     post:
       operationId: post__api_public_bus_orders
-      summary: Confirm a test order
+      summary: Open or resume a sandbox checkout
       tags:
         - bus
-      description: One passenger name per seat. The hold reference is the idempotency key. A repeat returns the same order and
-        ticket references. Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the
-        server session. No charge or real issuance.
+      description: "One passenger per seat. The hold fixes the order, collection mode and amounts. Resume by orderReference
+        under the original identity. Only the trusted simulator sends notification (raw JSON receipt with id, reference,
+        amount, currency and timestamp in ms) and signature (HMAC-SHA256 hex over paid: followed by notification, five
+        minute tolerance). Konektag payments are read server-side. Browser redirects never prove payment. Only the
+        internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. No charge or
+        real issuance."
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -12054,120 +12057,175 @@ paths:
             enum:
               - "1"
           description: Trusted relay only. Bind the ticket link to the signed-in owner.
+        - name: X-Bus-Language
+          in: header
+          required: false
+          schema:
+            type: string
+            enum:
+              - fr
+              - en
+            default: fr
       responses:
         "200":
-          description: Confirm a test order
+          description: Open or resume a sandbox checkout
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  holdReference:
-                    type: string
-                    minLength: 1
-                  expiresAt:
-                    type: string
-                    format: date-time
-                  query:
-                    type: object
-                    required:
-                      - origin
-                      - destination
-                      - date
-                      - travelers
+                oneOf:
+                  - type: object
                     properties:
-                      origin:
+                      holdReference:
                         type: string
-                        minLength: 2
-                        maxLength: 80
-                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
-                      destination:
-                        type: string
-                        minLength: 2
-                        maxLength: 80
-                        pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
-                      date:
-                        type: string
-                        format: date
-                      travelers:
-                        type: integer
-                        minimum: 1
-                        maximum: 20
-                    additionalProperties: false
-                  departure:
-                    type: object
-                    required:
-                      - reference
-                      - carrier
-                      - departureTime
-                      - arrivalTime
-                      - availableSeats
-                      - currency
-                      - totalPrice
-                    properties:
-                      reference:
-                        type: string
-                      carrier:
-                        type: string
-                      departureTime:
+                        minLength: 1
+                      expiresAt:
                         type: string
                         format: date-time
-                      arrivalTime:
+                      query:
+                        type: object
+                        required:
+                          - origin
+                          - destination
+                          - date
+                          - travelers
+                        properties:
+                          origin:
+                            type: string
+                            minLength: 2
+                            maxLength: 80
+                            pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                          destination:
+                            type: string
+                            minLength: 2
+                            maxLength: 80
+                            pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                          date:
+                            type: string
+                            format: date
+                          travelers:
+                            type: integer
+                            minimum: 1
+                            maximum: 20
+                        additionalProperties: false
+                      departure:
+                        type: object
+                        required:
+                          - reference
+                          - carrier
+                          - departureTime
+                          - arrivalTime
+                          - availableSeats
+                          - currency
+                          - totalPrice
+                        properties:
+                          reference:
+                            type: string
+                          carrier:
+                            type: string
+                          departureTime:
+                            type: string
+                            format: date-time
+                          arrivalTime:
+                            type: string
+                            format: date-time
+                          boardingPoint:
+                            type: string
+                          arrivalPoint:
+                            type: string
+                          availableSeats:
+                            type: integer
+                            minimum: 0
+                          currency:
+                            type: string
+                            pattern: ^[A-Z]{3}$
+                          totalPrice:
+                            type: integer
+                            minimum: 0
+                            description: Total for every traveler in the request, in currency units.
+                        additionalProperties: false
+                      orderReference:
+                        type: string
+                        minLength: 1
+                      confirmedAt:
                         type: string
                         format: date-time
-                      boardingPoint:
+                      tickets:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            reference:
+                              type: string
+                              minLength: 1
+                            passenger:
+                              type: string
+                              minLength: 1
+                          required:
+                            - reference
+                            - passenger
+                          additionalProperties: false
+                      emailStatus:
                         type: string
-                      arrivalPoint:
-                        type: string
-                      availableSeats:
-                        type: integer
-                        minimum: 0
-                      currency:
-                        type: string
-                        pattern: ^[A-Z]{3}$
-                      totalPrice:
-                        type: integer
-                        minimum: 0
-                        description: Total for every traveler in the request, in currency units.
+                        enum:
+                          - pending
+                          - sent
+                          - failed
+                    required:
+                      - holdReference
+                      - expiresAt
+                      - query
+                      - departure
+                      - orderReference
+                      - confirmedAt
+                      - tickets
                     additionalProperties: false
-                  orderReference:
-                    type: string
-                    minLength: 1
-                  confirmedAt:
-                    type: string
-                    format: date-time
-                  tickets:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        reference:
-                          type: string
-                          minLength: 1
-                        passenger:
-                          type: string
-                          minLength: 1
-                      required:
-                        - reference
-                        - passenger
-                      additionalProperties: false
-                  emailStatus:
-                    type: string
-                    enum:
-                      - pending
-                      - sent
-                      - failed
-                required:
-                  - holdReference
-                  - expiresAt
-                  - query
-                  - departure
-                  - orderReference
-                  - confirmedAt
-                  - tickets
-                additionalProperties: false
+                  - type: object
+                    properties:
+                      accepted:
+                        const: true
+                    required:
+                      - accepted
+                    additionalProperties: false
+                  - type: object
+                    properties:
+                      status:
+                        const: awaiting_payment
+                      orderReference:
+                        type: string
+                        minLength: 1
+                      mode:
+                        type: string
+                        enum:
+                          - supplier
+                          - konektag
+                      checkoutUrl:
+                        type: string
+                        format: uri
+                    required:
+                      - status
+                      - orderReference
+                      - mode
+                      - checkoutUrl
+                    additionalProperties: false
+                  - type: object
+                    properties:
+                      status:
+                        const: paid_pending_confirmation
+                      orderReference:
+                        type: string
+                        minLength: 1
+                      mode:
+                        type: string
+                        enum:
+                          - supplier
+                          - konektag
+                    required:
+                      - status
+                      - orderReference
+                      - mode
+                    additionalProperties: false
         "400":
-          description: Invalid passengers
+          description: Invalid contact, passengers or notification
           content:
             application/json:
               schema:
@@ -12247,28 +12305,49 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                holdReference:
-                  type: string
-                  minLength: 1
-                email:
-                  type: string
-                  format: email
-                  description: Account profile email from the relay, or guest buyer contact.
-                passengers:
-                  type: array
-                  items:
-                    type: string
-                    minLength: 2
-                    maxLength: 80
-                  minItems: 1
-                  maxItems: 20
-              required:
-                - holdReference
-                - email
-                - passengers
-              additionalProperties: false
+              oneOf:
+                - type: object
+                  properties:
+                    holdReference:
+                      type: string
+                      minLength: 1
+                    email:
+                      type: string
+                      format: email
+                      description: Account profile email from the relay, or guest buyer contact.
+                    passengers:
+                      type: array
+                      items:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                      minItems: 1
+                      maxItems: 20
+                  required:
+                    - holdReference
+                    - email
+                    - passengers
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    orderReference:
+                      type: string
+                      minLength: 1
+                  required:
+                    - orderReference
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    notification:
+                      type: string
+                      minLength: 1
+                    signature:
+                      type: string
+                      pattern: ^[a-f0-9]{64}$
+                  required:
+                    - notification
+                    - signature
+                  additionalProperties: false
   /api/public/bus/retry:
     post:
       operationId: post__api_public_bus_retry

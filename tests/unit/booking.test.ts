@@ -1,0 +1,143 @@
+import { it, expect, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { createHmac, randomBytes } from 'node:crypto';
+import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
+import { supplier, konektag } from '../../src/infrastructure/adapters/bus/payments.ts';
+import { policy, buyer } from './booking-fixture.ts';
+import type { FrappeProjectionEvent } from '../../src/infrastructure/adapters/frappe-integration-client.ts';
+const q = {
+  origin: 'Pointe-Noire',
+  destination: 'Brazzaville',
+  date: '2099-12-29',
+  travelers: 3,
+  scenario: 'success' as const,
+};
+const names = ['Alice', 'Basile', 'Carine'];
+const owner = 'a'.repeat(64);
+const checkout = vi.hoisted(() => ({ getOrder: vi.fn(), createOrder: vi.fn() }));
+vi.mock('../../src/application/services/pay/api-payment-checkout-service.ts', () => ({
+  apiPaymentCheckoutService: checkout,
+}));
+for (const mode of ['supplier', 'konektag'] as const)
+  it(mode + ' validates payment, survives restart, issues once and reconciles', async () => {
+    const dir = mkdtempSync(tmpdir() + '/booking-');
+    const secret = randomBytes(32).toString('hex');
+    vi.stubEnv('BUS_SANDBOX_WEBHOOK_SECRET', secret);
+    let ready = false;
+    let now = Date.now();
+    const send = vi.fn(async (_: any) => true);
+    const config = { ...policy(), mode };
+    const open = () =>
+      new SandboxProvider(
+        dir + '/db',
+        () => now,
+        send,
+        () => ({ ...config }),
+        { supplier, konektag },
+        async () => ready,
+      );
+    let p = open();
+    try {
+      const h = await p.hold(owner, q, (await p.search(q)).departures[0].reference, false);
+      const start = () =>
+        p.checkout(owner, h.holdReference, names, { ...buyer, account: mode === 'konektag', language: 'en' });
+      const order = {
+        id: 'checkout-id',
+        environment: 'sandbox',
+        state: 'pending',
+        currency: 'XAF',
+        subtotalAmount: 45000,
+        totalAmount: 45000,
+        taxAmount: 0,
+        feeAmount: 0,
+        merchantTransactionId: '',
+      };
+      checkout.createOrder.mockImplementation(async (x) => {
+        order.merchantTransactionId = x.merchantTransactionId;
+        return { order, checkoutToken: 'fixture' };
+      });
+      checkout.getOrder.mockImplementation(async () => order);
+      const initial = await start();
+      if (!('status' in initial)) throw Error('premature issuance');
+      expect(initial.status).toBe('awaiting_payment');
+      expect(new URL(initial.checkoutUrl!).pathname).toBe(
+        mode === 'supplier' ? '/api/public/bus/sandbox/' : '/pay/checkout/sandbox/fixture/',
+      );
+      const id = initial.orderReference;
+      Object.assign(config, { mode: mode === 'supplier' ? 'konektag' : 'supplier', bps: 2000 });
+      p.close();
+      p = open();
+      expect(await start()).toEqual(initial);
+      expect((await p.trips(owner)).upcoming).toHaveLength(0);
+      await expect(p.resume('other', id)).rejects.toThrow('OWNER');
+      const receipt = { id, amount: 45000, currency: 'XAF', reference: 'TEST-' + id, timestamp: Date.now() };
+      const notify = (patch = {}, key = secret) => {
+        const body = JSON.stringify({ ...receipt, ...patch });
+        return p.webhook(
+          body,
+          createHmac('sha256', key)
+            .update('paid:' + body)
+            .digest('hex'),
+        );
+      };
+      await expect(notify({}, 'wrong')).rejects.toThrow('SIGNATURE');
+      for (const patch of [{ amount: 1 }, { currency: 'EUR' }, { id: 'missing' }, { timestamp: 0 }])
+        await expect(notify(patch)).rejects.toThrow();
+      if (mode === 'supplier') {
+        await notify();
+        await notify();
+        await expect(notify({ reference: 'TEST-other' })).rejects.toThrow();
+      } else {
+        await expect(notify()).rejects.toThrow('MISMATCH');
+        order.state = 'paid';
+        order.totalAmount = 1;
+        await expect(start()).rejects.toThrow('MISMATCH');
+        order.totalAmount = 45000;
+      }
+      expect(await start()).toMatchObject({ status: 'paid_pending_confirmation' });
+      await p.deliverPending();
+      expect(send).not.toHaveBeenCalled();
+      now += 700000;
+      ready = true;
+      await Promise.all([start(), start()]);
+      await Promise.all([p.deliverPending(), p.deliverPending()]);
+      if (mode === 'supplier') await notify();
+      await p.deliverPending();
+      expect(send).toHaveBeenCalledTimes(1);
+      const token = send.mock.calls[0][0].html.split('/billets/#sandbox~')[1].split('"')[0];
+      if (mode === 'konektag') await expect(p.tickets('other', token)).rejects.toMatchObject({ status: 403 });
+      const folder = await p.tickets(mode === 'supplier' ? 'other' : owner, token);
+      expect(folder.tickets.map((t) => t.passenger)).toEqual(names);
+      expect((await p.trips(owner)).upcoming[0].tickets).toEqual(folder.tickets);
+      const due = mode === 'supplier' ? 4500 : 40500;
+      const settle = (amount: number) =>
+        p.engine.settle({ ...receipt, reference: 'TEST-settlement', amount }, 'test-actor', 'test-proof');
+      expect(() => settle(due + 1)).toThrow();
+      settle(due);
+      settle(due);
+      const events: FrappeProjectionEvent[] = [];
+      const flush = () =>
+        p.engine.flush(async (event) => {
+          events.push(event);
+        });
+      await flush();
+      await flush();
+      expect(events).toHaveLength(4);
+      expect(events[0].payload).toMatchObject({
+        Gross: 45000,
+        Commission: 4500,
+        Outstanding: due,
+        Direction: mode === 'supplier' ? 'commission_receivable' : 'net_payable',
+      });
+      expect(events[3].payload).toMatchObject({ Amount: due, PaymentRailReference: 'TEST-settlement' });
+      p.close();
+      p = open();
+      now = Date.parse(folder.departure.arrivalTime) + 1;
+      expect((await p.trips(owner)).history[0].tickets).toEqual(folder.tickets);
+    } finally {
+      p.close();
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true });
+    }
+  });

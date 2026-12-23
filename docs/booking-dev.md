@@ -1,0 +1,35 @@
+# KON-173 · Billetterie Dev
+
+Le relais vérifie le pair réseau Web Dev. Utiliser exclusivement un profil marchand, une entité, un profil réglementaire, une instance Frappe et des destinataires de test. La sandbox fournisseur simule un transporteur sur le même domaine. Aucune API de transporteur réel n’est raccordée.
+
+## Configuration
+
+- API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.
+- Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_BPS (commission en points de base), BUS_SANDBOX_MERCHANT (UUID du profil de test), BUS_SANDBOX_ENTITY et BUS_SANDBOX_PROFILE (références Frappe approuvées). Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
+- Monter le même volume SQLite local /app/bus-sandbox dans les processus API et workers sur le même hôte. Lancer les deux commandes avec le runtime TypeScript du dépôt et BUS_WORKER_ENV=dev-sandbox. Exemple avec tsx installé dans le projet.
+- Le rôle booking exige BUS_DEV_FRAPPE_URL identique à ERPNEXT_URL, et KONEKTAG_INTEGRATION_SECRET. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
+
+```sh
+node --import tsx src/infrastructure/scripts/booking-worker.ts booking
+node --import tsx src/infrastructure/scripts/booking-worker.ts confirmation
+```
+
+## Contrat et reprise
+
+POST /api/public/bus/orders conserve le corps initial. La réponse contient la commande avec billets ou un état awaiting_payment avec checkoutUrl ou paid_pending_confirmation. Reposter orderReference sous la même identité pour lire et reprendre. Le simulateur signe le reçu côté serveur. Le retour navigateur ne transmet aucun statut de paiement. La lecture Konektag contrôle le marchand, la transaction, la devise et le montant hors frais du checkout. Le mode, les conditions commerciales et les références sont persistés par commande.
+
+Le transporteur doit utiliser l’identifiant de commande comme clé d’émission. L’enregistrement du dossier et de la notification partage une transaction. Le rôle confirmation traite les lignes en attente après commit. POST /api/public/bus/retry relance une tentative échouée sous la même identité. La clé Resend est stable. L’accès invité utilise le fragment du lien, celui du compte exige le titulaire. Ne jamais journaliser de lien complet.
+
+## Rapprochement de test
+
+La vente porte Gross, Commission, Collector, PaymentReference, Direction et Outstanding. La commission est à recevoir en mode supplier. En mode konektag, le net est à reverser. Le lot de règlement porte le sens et l’identifiant de commande. Les étapes PREPARED, APPROVED et SETTLED sont enregistrées ensemble sur justificatif de simulation. Chaque événement conserve son UUID en cas de réémission.
+
+Après un règlement simulé vérifié, passer BUS_TEST_SETTLEMENT au rôle settle en JSON avec receipt (id interne sans préfixe, amount dû, currency, reference unique commençant par TEST-), actor et evidence. Ce rôle constate une simulation et ne déclenche aucun virement. Le worker booking transmet le journal à Frappe. Vérifier la projection dans Frappe en plus de la réception HTTP.
+
+```sh
+node --import tsx src/infrastructure/scripts/booking-worker.ts settle
+```
+
+## Recette restant à exécuter sur Dev
+
+Rejouer les deux modes sur Pointe-Noire → Brazzaville avec trois voyageurs. Contrôler le domaine et le chemin sans enregistrer le jeton, le délai de confirmation, la reprise, l’expiration, le rejeu, la boîte de test, l’ouverture invitée inter-navigateurs et la restriction Keycloak. Vérifier les trois références après rechargement puis dans l’historique, ainsi que les écritures et les règlements Frappe. Masquer les contacts et les secrets. Les tests unitaires utilisent des doubles du checkout Konektag, du transport transactionnel et du récepteur Frappe.

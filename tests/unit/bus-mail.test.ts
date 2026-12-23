@@ -1,5 +1,5 @@
+import { fixture } from './booking-fixture.ts';
 import { it, expect, vi } from 'vitest';
-import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { BusProviders } from '../../src/application/bus/providers.ts';
 import type { sendEmail } from '../../src/application/services/resend-service.ts';
 import { journey } from '../../src/api/bus-journey.ts';
@@ -16,7 +16,7 @@ const q = {
 const owner = 'a'.repeat(64);
 async function setup(send: typeof sendEmail) {
   let time = Date.now();
-  const provider = new SandboxProvider(':memory:', () => time, send);
+  const provider = fixture(':memory:', () => time, send);
   const r = new BusProviders([provider]);
   const h = await r.hold(owner, q, (await r.search(q)).departures[0].reference, false);
   return { r, provider, h, expire: () => (time = Date.parse('2100-01-02')) };
@@ -29,6 +29,8 @@ it('commits before sending and gives guest link access only to the selected orde
     committed = (await r.trips(owner)).upcoming[0].tickets.length === 3;
     return true;
   });
+  await r.confirm(owner, h.holdReference, names, contact);
+  await provider.deliverPending();
   const order = await r.confirm(owner, h.holdReference, names, contact);
   expect(committed).toBe(true);
   expect(order.emailStatus).toBe('sent');
@@ -59,6 +61,8 @@ it('keeps orders on failure, retries only explicitly and binds account links to 
   const send = vi.fn<typeof sendEmail>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(true);
   const { r, h, provider } = await setup(send);
   const confirm = () => r.confirm(owner, h.holdReference, names, { ...contact, account: true });
+  await confirm();
+  await provider.deliverPending();
   const order = await confirm();
   expect(order.emailStatus).toBe('failed');
   expect((await r.trips(owner)).upcoming).toEqual([order]);
@@ -97,6 +101,7 @@ it('rejects invalid addresses and reference-only ticket access at the HTTP bound
   expect(send).not.toHaveBeenCalled();
   const data = { holdReference: h.holdReference, passengers: names, email: contact.email };
   const res = await Promise.all([post('orders', data), post('orders', data)]);
+  await provider.deliverPending();
   const order = (await res[0].json()) as any;
   expect(((await res[1].json()) as any).orderReference).toBe(order.orderReference);
   expect(send).toHaveBeenCalledTimes(1);

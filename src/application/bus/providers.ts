@@ -65,6 +65,23 @@ export class BusProviders implements BusProvider {
     const [p, key] = this.resolve(ref);
     return externalHold(p.id, await p.hold(owner, q, key, short));
   }
+  private present(id: string, result: BusOrder | import('../booking/engine.ts').Pending) {
+    return 'tickets' in result
+      ? externalOrder(id, result)
+      : { ...result, orderReference: id + '~' + result.orderReference };
+  }
+  async checkout(owner: string, ref: string, names: string[], buyer: Buyer) {
+    const [p, key] = this.resolve(ref);
+    return this.present(p.id, await p.checkout(owner, key, names, buyer));
+  }
+  async resume(owner: string, ref: string) {
+    const [p, key] = this.resolve(ref);
+    return this.present(p.id, await p.resume(owner, key));
+  }
+  async webhook(body: string, sig: string) {
+    const [p] = this.resolve('sandbox~callback');
+    await p.webhook(body, sig);
+  }
   async confirm(owner: string, ref: string, names: string[], buyer?: Buyer) {
     const [p, key] = this.resolve(ref);
     return externalOrder(p.id, await p.confirm(owner, key, names, buyer));
