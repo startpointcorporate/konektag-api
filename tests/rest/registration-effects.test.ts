@@ -37,6 +37,10 @@ it('registers through the real application service, writes legal evidence and em
   expect(m.createUser).toHaveBeenCalledWith(expect.objectContaining({ username: input.username, emailVerified: true, requiredActions: [], attributes: { onboarding_state: 'OTP_VERIFIED' } }));
   expect(m.insertUser).toHaveBeenCalledWith(expect.objectContaining({ keycloakId: 'kc-1', state: 'OTP_VERIFIED' }), 'test-ciphertext');
   expect(m.markEmailVerified).toHaveBeenCalledWith('user-1');
+  expect(m.query).toHaveBeenCalledWith(
+    expect.stringContaining('legal_country = $1, country = $1, country_confirmed_at = now()'),
+    ['FR', 'approved-1', 'approved-1', 'user-1', null],
+  );
   expect(m.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO konektag.legal_consents'), expect.arrayContaining(['user-1', true, 'FR', 'terms', 'privacy', 'approved terms', 'approved privacy']));
   expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', eventType: 'USER_CREATED' }));
   expect(m.outbox).toHaveBeenCalledWith(expect.objectContaining({ aggregateId: 'user-1', eventType: 'UserRegistered', payload: { userId: 'user-1', keycloakId: 'kc-1', emailHash: 'test-hash', locale: 'fr', legalCountry: 'FR' } }));

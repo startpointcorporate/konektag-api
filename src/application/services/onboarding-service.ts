@@ -93,7 +93,8 @@ export class OnboardingService {
         const terms = input.legalDocuments.find((document) => document.type === 'terms')!;
         const privacy = input.legalDocuments.find((document) => document.type === 'privacy')!;
         await tx.client.query(
-          `UPDATE konektag.users SET legal_country = $1, cgu_accepted_version = $2, cgu_accepted_at = now(),
+          `UPDATE konektag.users SET legal_country = $1, country = $1, country_confirmed_at = now(),
+           cgu_accepted_version = $2, cgu_accepted_at = now(),
            privacy_accepted_version = $3, privacy_accepted_at = now(), city = $5 WHERE id = $4`,
           [input.legalCountry, terms.version, privacy.version, user.id, input.city || null],
         );

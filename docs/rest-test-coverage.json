@@ -18323,7 +18323,7 @@
       ],
       "assertions": [
         "Registration evidence, OTP consumption ordering, idempotency/conflict errors, frontend cookies; invalid requests do not create accounts.",
-        "Real application service: Keycloak creation, encrypted local user, legal consent snapshots, audit/outbox, idempotency duplicate refusal and compensation on insertion failure.",
+        "Real application service: Keycloak creation, encrypted local user, same country for residence and legal consent at registration, legal consent snapshots, audit/outbox, idempotency duplicate refusal and compensation on insertion failure.",
         "routing and dynamic parameters",
         "raw body, query and cookie preservation",
         "credential refusal",
