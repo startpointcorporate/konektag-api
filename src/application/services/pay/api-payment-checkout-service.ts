@@ -865,13 +865,36 @@ export const apiPaymentCheckoutService = {
     );
     if (rows[0]) return { order: toPublicOrder(rows[0]), checkoutToken, created: true };
     if (typeof paymentRequest === 'string' && paymentRequest) {
-      const { rows: existing } = await pool.query<ApiPaymentOrderRow>(
+      const { rows: existing } = await pool.query<ApiPaymentOrderRow & { checkout_token_hash: string }>(
         `SELECT * FROM konektag.api_payment_orders
          WHERE target_user_id=$1 AND order_purpose='wallet_recharge'
            AND order_metadata #>> '{erpnextPointsK,paymentRequest}'=$2`,
         [input.targetUserId, paymentRequest],
       );
-      if (existing[0]) return { order: toPublicOrder(existing[0]), checkoutToken: null, created: false };
+      const prior = existing[0];
+      if (prior) {
+        // Only a freshly verified, identical native checkout can replace an unused capability.
+        // Never extend the original deadline or restart an external attempt.
+        if (amountUnit === 'MINOR' && (metadata as any).erpnextPointsK?.expectedProviderKey) {
+          const { rows: [resumed] } = await pool.query<ApiPaymentOrderRow>(
+            `UPDATE konektag.api_payment_orders o
+                SET checkout_token_hash=$3, resume_token_hash=NULL, updated_at=now(), version=version+1
+              WHERE o.id=$1 AND o.target_user_id=$2 AND o.order_purpose='wallet_recharge'
+                AND o.checkout_token_hash=$4 AND o.order_metadata=$5::jsonb
+                AND o.currency=$6 AND o.total_amount=$7 AND o.amount_unit='MINOR' AND o.payment_country=$8
+                AND o.state='pending' AND o.funding_state='unprepared' AND o.payment_method IS NULL
+                AND o.created_at > now() - make_interval(mins => $9::int)
+                AND o.stripe_payment_intent_id IS NULL
+                AND o.order_metadata #>> '{erpnextPointsK,stripeInitiatedAt}' IS NULL
+                AND NOT EXISTS (SELECT 1 FROM konektag.payment_provider_attempts a
+                                 WHERE a.source_type='api_payment' AND a.source_id=o.id::text)
+              RETURNING o.*`,
+            [prior.id, input.targetUserId, hashToken(checkoutToken), prior.checkout_token_hash,
+              JSON.stringify(metadata), input.currency, input.amount, paymentCountry, checkoutExpirationMinutes()]);
+          if (resumed) return { order: toPublicOrder(resumed), checkoutToken, created: false };
+        }
+        return { order: toPublicOrder(prior), checkoutToken: null, created: false };
+      }
     }
     throw new Error('Unable to create wallet recharge order');
   },

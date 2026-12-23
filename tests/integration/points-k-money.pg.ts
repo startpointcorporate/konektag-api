@@ -54,6 +54,22 @@ function nativeDocuments(currency: string, grandTotal: number, mode: string, suf
 }
 
 describe('Points K amount units through real PostgreSQL', () => {
+  it('reopens the same unpaid request only for an identical unstarted checkout within its lifetime', async () => {
+    const input = { targetUserId:userId, amount:4920, amountUnit:'MINOR' as const, currency:'EUR', paymentCountry:'FR',
+      metadata:{erpnextPointsK:{ paymentRequest:'PR-'+randomUUID(), quotation:'Q', modeOfPayment:'CB',
+        provider:'stripe', paymentMethod:'card',expectedProviderKey:'KTG_FR_STRIPE_TEST' }} };
+    const create = () => apiPaymentCheckoutService.createWalletRechargeOrder(input);
+    const first = await create();
+    const again = await create();
+    expect(again.order.id).toBe(first.order.id);
+    expect(again.checkoutToken).toBeTruthy();
+    expect(again.checkoutToken).not.toBe(first.checkoutToken);
+    await expect(apiPaymentCheckoutService.getPublicOrder(first.checkoutToken!)).rejects.toThrow();
+    expect((await apiPaymentCheckoutService.createWalletRechargeOrder({...input,amount:5000})).checkoutToken).toBeNull();
+    expect((await apiPaymentCheckoutService.getPublicOrder(again.checkoutToken!)).id).toBe(first.order.id);
+    await pool.query("UPDATE konektag.api_payment_orders SET created_at=now()-interval '9 days' WHERE id=$1",[first.order.id]);
+    expect((await create()).checkoutToken).toBeNull();
+  });
   it('keeps an existing non-ERPNext recharge in whole currency units', async () => {
     const result = await apiPaymentCheckoutService.createWalletRechargeOrder({ targetUserId: userId,
       currency: 'EUR', amount: 12, paymentCountry: 'FR' });
