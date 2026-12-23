@@ -1,6 +1,6 @@
 import { SandboxProvider } from '../adapters/bus/sandbox.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
-if (process.env.BUS_WORKER_ENV !== 'dev-sandbox') throw Error('DEV_ONLY');
+if (process.env.BUS_SANDBOX_ENABLED !== '1') throw Error('SANDBOX_DISABLED');
 const worker = new SandboxProvider('/app/bus-sandbox/trips.sqlite');
 const role = process.argv[2];
 if (role === 'settle') {
@@ -9,11 +9,8 @@ if (role === 'settle') {
   worker.close();
 } else {
   if (role !== 'confirmation' && role !== 'booking') throw Error('INVALID_ROLE');
-  if (
-    role === 'booking' &&
-    (!process.env.BUS_DEV_FRAPPE_URL || process.env.ERPNEXT_URL !== process.env.BUS_DEV_FRAPPE_URL)
-  )
-    throw Error('DEV_FRAPPE_REQUIRED');
+  if (role === 'booking' && (!process.env.ERPNEXT_URL || !process.env.KONEKTAG_INTEGRATION_SECRET))
+    throw Error('FRAPPE_INTEGRATION_MISSING');
   for (;;) {
     try {
       if (role === 'confirmation') await worker.deliverPending();

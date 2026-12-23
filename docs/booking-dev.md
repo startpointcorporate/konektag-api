@@ -1,13 +1,13 @@
 # KON-173 · Billetterie Dev
 
-Le relais vérifie le pair réseau Web Dev. Utiliser exclusivement un profil marchand, une entité, un profil réglementaire, une instance Frappe et des destinataires de test. La sandbox fournisseur simule un transporteur sur le même domaine. Aucune API de transporteur réel n’est raccordée.
+Le relais vérifie le pair réseau Web Dev. L’API et Frappe ont chacun un environnement unique partagé volontairement. Utiliser des données de test dans Frappe et des destinataires de test. La sandbox fournisseur simule un transporteur sur le même domaine. Aucune API de transporteur réel n’est raccordée.
 
 ## Configuration
 
 - API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.
 - Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_BPS (commission en points de base), BUS_SANDBOX_MERCHANT (UUID du profil de test), BUS_SANDBOX_ENTITY et BUS_SANDBOX_PROFILE (références Frappe approuvées). Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
-- Monter le même volume SQLite local /app/bus-sandbox dans les processus API et workers sur le même hôte. Lancer les deux commandes avec le runtime TypeScript du dépôt et BUS_WORKER_ENV=dev-sandbox. Exemple avec tsx installé dans le projet.
-- Le rôle booking exige BUS_DEV_FRAPPE_URL identique à ERPNEXT_URL, et KONEKTAG_INTEGRATION_SECRET. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
+- Monter le même volume SQLite local /app/bus-sandbox dans les processus API et workers sur le même hôte. Lancer les deux commandes avec le runtime TypeScript du dépôt et BUS_SANDBOX_ENABLED=1. Exemple avec tsx installé dans le projet.
+- Le rôle booking réutilise ERPNEXT_URL et KONEKTAG_INTEGRATION_SECRET de l’intégration commune. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
 
 ```sh
 node --import tsx src/infrastructure/scripts/booking-worker.ts booking
