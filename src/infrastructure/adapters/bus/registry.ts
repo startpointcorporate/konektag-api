@@ -1,3 +1,4 @@
+import { priceTrips } from './trip-prices.ts';
 import { reverse, resolve4 } from 'node:dns/promises';
 import { BusProviders } from '../../../application/bus/providers.ts';
 import { SandboxProvider } from './sandbox.ts';
@@ -15,12 +16,18 @@ export async function isDevRelay(peer: string, ptr = reverse, addresses = resolv
     return false;
   }
 }
+class PricedSandbox extends SandboxProvider {
+  override async trips(owner: string, account = false) {
+    return priceTrips(await super.trips(owner, account));
+  }
+}
+
 let dev: BusProviders | undefined;
 export async function providersFor(peer: string) {
   if (!(await isDevRelay(peer))) return undefined;
   if (!dev) {
     mkdirSync('/app/bus-sandbox', { recursive: true, mode: 0o700 });
-    dev = new BusProviders([new SandboxProvider('/app/bus-sandbox/trips.sqlite')]);
+    dev = new BusProviders([new PricedSandbox('/app/bus-sandbox/trips.sqlite')]);
   }
   return dev;
 }

@@ -24,6 +24,7 @@ export interface BusProviderDeparture {
 
 export interface BusDeparture extends Omit<BusProviderDeparture, 'unitPrice'> {
   totalPrice: number;
+  quantityK?: number;
 }
 
 export interface BusProviderResult {
