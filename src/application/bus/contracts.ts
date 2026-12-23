@@ -59,6 +59,7 @@ export interface BusHold {
 export type Buyer = { residenceCountry?: string; email: string; account: boolean; language?: 'fr' | 'en' };
 export type Delivery = 'pending' | 'sent' | 'failed';
 export interface BusOrder extends BusHold {
+  carrierPage?: string;
   emailStatus?: Delivery;
   orderReference: string;
   confirmedAt: string;

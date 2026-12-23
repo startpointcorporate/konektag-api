@@ -36,3 +36,20 @@ node --import tsx src/infrastructure/scripts/booking-worker.ts settle
 ## Recette restant à exécuter sur Dev
 
 Rejouer les deux modes sur Pointe-Noire → Brazzaville avec trois voyageurs. Contrôler le domaine et le chemin sans enregistrer le jeton, le délai de confirmation, la reprise, l’expiration, le rejeu, la boîte de test, l’ouverture invitée inter-navigateurs et la restriction Keycloak. Vérifier les trois références après rechargement puis dans l’historique, ainsi que les écritures et les règlements Frappe. Masquer les contacts et les secrets. Les tests unitaires utilisent des doubles du checkout Konektag, du transport transactionnel et du récepteur Frappe.
+
+## Dossier joint et code voyage
+
+Lors de l’émission, le transporteur sandbox retourne un code voyage VOY- aléatoire pour le groupe ainsi que les billets. Le code est conservé côté serveur dans la même transaction que le dossier. Il ne correspond ni au numéro de commande ni au blocage ni à la référence individuelle d’un billet.
+
+Le contrat fournisseur définit le type de document et son modèle d’URL. Exemple fictif pour les tests locaux, sans adresse ou code réel.
+
+```sh
+BUS_SANDBOX_DOCUMENT_ORIGIN=https://carrier.example.invalid
+BUS_SANDBOX_DOCUMENT_TEMPLATE=https://carrier.example.invalid/voyages/{travelCode}/dossier
+BUS_SANDBOX_DOCUMENT_KIND=pdf
+```
+
+- En mode `pdf`, le worker remplace le marqueur unique par le code voyage et récupère le PDF en HTTPS sans suivre les redirections. Limite de 5 Mio. Après un échec d’expédition, la relance reprend le même fichier et la même clé Resend. Un document indisponible laisse la commande confirmée et l’envoi en échec.
+- En mode `page`, le voyageur reçoit un récapitulatif et ouvre le lien Konektag. Seule la réponse autorisée de POST /api/public/bus/tickets peut contenir carrierPage. Elle affiche un bouton vers la page du transporteur. Aucune URL privée dans l’historique ou le corps de l’e-mail.
+- Sans modèle fournisseur, le service joint le dossier local avec une page par billet. Il utilise un document texte UTF-8 pour les noms hors répertoire WinAnsi, afin de conserver l’orthographe.
+- Utiliser une origine HTTPS autorisée pour le fournisseur. Les valeurs d’exemple ne désignent pas un service déployé. Ne jamais journaliser de lien complet. Le code et la copie temporaire sont supprimés à l’expiration de l’accès et le fichier temporaire dès que l’envoi aboutit.

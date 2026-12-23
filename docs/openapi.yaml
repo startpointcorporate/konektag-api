@@ -12943,6 +12943,11 @@ paths:
                       - pending
                       - sent
                       - failed
+                  carrierPage:
+                    type: string
+                    format: uri
+                    pattern: ^https://
+                    description: Optional carrier generation page, returned only after folder authorization. Treat as private and never log.
                 required:
                   - holdReference
                   - expiresAt

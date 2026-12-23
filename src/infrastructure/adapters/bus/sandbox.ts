@@ -1,3 +1,14 @@
+import { sandboxDocument, type CarrierDocument } from './dossier.ts';
+import { randomBytes } from 'node:crypto';
+type IssuedOrder = BusOrder & { carrierResult?: { travelCode: string; document?: CarrierDocument } };
+// Simulated response from the carrier confirmation API. Only the winning
+// transaction persists its returned travel code and issued ticket references.
+function issueSandboxTickets(names: string[]) {
+  return {
+    travelCode: 'VOY-' + randomBytes(16).toString('hex').toUpperCase(),
+    tickets: names.map((passenger) => ({ reference: ref('T'), passenger })),
+  };
+}
 import { Engine, type Charge, type Gateway, type Policy } from '../../../application/booking/engine.ts';
 import { supplier, konektag, verified, policy } from './payments.ts';
 import { dispatchRoutedProjection } from '../frappe-integration-client.ts';
@@ -34,7 +45,7 @@ export class SandboxProvider implements BusProvider {
     Offer,
     BusHold,
     Input,
-    BusOrder,
+    IssuedOrder,
     BusTrips,
     import('../../../application/bus/contracts.ts').BusProviderResult
   >;
@@ -65,7 +76,7 @@ export class SandboxProvider implements BusProvider {
       Offer,
       BusHold,
       Input,
-      BusOrder,
+      IssuedOrder,
       BusTrips,
       import('../../../application/bus/contracts.ts').BusProviderResult
     >(
@@ -86,18 +97,20 @@ export class SandboxProvider implements BusProvider {
           ).departures.find((d) => d.reference === booked.departure.reference);
           if (!original || this.used(String(inventoryRow.departure)) > original.availableSeats) return null;
 
+          const { travelCode, tickets } = issueSandboxTickets(names);
           return {
             ...booked,
             orderReference: c.id,
             confirmedAt: iso(this.now()),
-            tickets: names.map((passenger) => ({ reference: ref('T'), passenger })),
+            tickets,
+            carrierResult: { travelCode, document: sandboxDocument() },
           };
         },
-        save: (c, { buyer }, docs) => {
+        save: (c, { buyer }, { carrierResult, ...docs }) => {
           this.db
             .prepare('UPDATE bookings SET confirmed=?,purge=? WHERE reference=?')
             .run(JSON.stringify(docs), Date.parse(docs.departure.arrivalTime) + 30 * 86400000, c.hold);
-          this.mail.enqueue(docs, buyer);
+          this.mail.enqueue(docs, buyer, carrierResult);
         },
         folder: (id) => {
           const row = this.db
@@ -212,6 +225,9 @@ export class SandboxProvider implements BusProvider {
   }
   async process() {
     this.db
+      .prepare('DELETE FROM bus_documents WHERE hold IN (SELECT hold FROM bus_mail WHERE expires<=?)')
+      .run(this.now());
+    this.db
       .prepare("DELETE FROM purchases WHERE receipt IS NULL AND json_extract(charge,'$.expires')<?")
       .run(this.now() - 86400000);
     this.db
@@ -249,7 +265,7 @@ export class SandboxProvider implements BusProvider {
     }
   }
   async tickets(owner: string, token: string) {
-    return this.mail.read(owner, token);
+    return this.mail.read(owner, token, this.id);
   }
   async retry(owner: string, hold: string) {
     return this.mail.deliver(owner, hold, this.id, true);

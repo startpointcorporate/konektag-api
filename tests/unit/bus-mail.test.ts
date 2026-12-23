@@ -1,3 +1,4 @@
+import { carrierUrl, localDossier } from '../../src/infrastructure/adapters/bus/dossier.ts';
 import { fixture } from './booking-fixture.ts';
 import { it, expect, vi } from 'vitest';
 import { BusProviders } from '../../src/application/bus/providers.ts';
@@ -39,6 +40,13 @@ it('commits before sending and gives guest link access only to the selected orde
   expect(send).toHaveBeenCalledTimes(1);
   const mail = send.mock.calls[0][0];
   expect(mail.to).toBe(contact.email);
+  expect(mail.subject).toContain('Vos billets de bus sont confirmés');
+  expect(mail.attachments).toHaveLength(1);
+  expect(mail.attachments![0].contentType).toBe('application/pdf');
+  const pdf = Buffer.from(mail.attachments![0].content, 'base64').toString('ascii');
+  expect(pdf).toContain('/Count 3');
+  for (const name of names) expect(pdf).toContain(Buffer.from(name).toString('hex'));
+  expect(pdf).not.toContain('VOY-');
   for (const text of [
     order.orderReference,
     q.origin,
@@ -113,3 +121,77 @@ it('rejects invalid addresses and reference-only ticket access at the HTTP bound
   expect(send).toHaveBeenCalledTimes(1);
   provider.close();
 });
+for (const kind of ['pdf', 'page'] as const)
+  it('uses the carrier travel code for ' + kind + ' after issuance and on retry', async () => {
+    const origin = 'https://carrier.example.invalid';
+    vi.stubEnv('BUS_SANDBOX_DOCUMENT_KIND', kind);
+    vi.stubEnv('BUS_SANDBOX_DOCUMENT_ORIGIN', origin);
+    vi.stubEnv('BUS_SANDBOX_DOCUMENT_TEMPLATE', origin + '/voyages/{travelCode}/dossier');
+    const send = vi.fn<typeof sendEmail>().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { r, h, provider, expire } = await setup(send);
+    try {
+      const confirm = () => r.confirm(owner, h.holdReference, names, { ...contact, account: true });
+      const order = await confirm();
+      const file = localDossier(order, order.orderReference, 'en').bytes;
+      const get = vi.fn(async (_url: URL, options: RequestInit) => {
+        expect(options.redirect).toBe('error');
+        return new Response(new Uint8Array(file), { headers: { 'content-type': 'application/pdf' } });
+      });
+      vi.stubGlobal('fetch', get);
+      if (kind === 'pdf') {
+        get.mockResolvedValueOnce(
+          new Response('not a document', { headers: { 'content-type': 'text/html' } }),
+        );
+        await provider.deliverPending();
+        expect(send).not.toHaveBeenCalled();
+        expect((await confirm()).emailStatus).toBe('failed');
+        await r.retry(owner, h.holdReference);
+      }
+      await provider.deliverPending();
+      expect((await confirm()).emailStatus).toBe('failed');
+      await r.retry(owner, h.holdReference);
+      await provider.deliverPending();
+      expect((await confirm()).emailStatus).toBe('sent');
+      expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+      const message = send.mock.calls[1][0];
+      expect(message.html).not.toContain('VOY-');
+      expect(JSON.stringify(await r.trips(owner))).not.toContain('VOY-');
+      const token = message.html.split('/billets/#')[1].split('"')[0];
+      await expect(r.tickets('another', token)).rejects.toMatchObject({ status: 403 });
+      const folder = await r.tickets(owner, token);
+      const url = kind === 'pdf' ? get.mock.calls[0][0].href : folder.carrierPage!;
+      expect(url).toMatch(/^https:\/\/carrier\.example\.invalid\/voyages\/VOY-[A-F0-9]{32}\/dossier$/);
+      expect(url).not.toContain(order.orderReference.split('~')[1]);
+      expect(get).toHaveBeenCalledTimes(kind === 'pdf' ? 2 : 0);
+      if (kind === 'pdf') {
+        expect(get.mock.calls[1][0].href).toBe(url);
+        expect(message.attachments![0].content).toBe(file.toString('base64'));
+        expect(folder.carrierPage).toBeUndefined();
+      } else {
+        expect((await r.tickets(owner, token)).carrierPage).toBe(url);
+        expect(message.html).toContain('générer vos documents');
+      }
+      expect(() =>
+        carrierUrl(
+          'sandbox',
+          { kind, template: 'https://other.invalid/{travelCode}' },
+          'VOY-test',
+          Date.now(),
+        ),
+      ).toThrow();
+      expect(() =>
+        carrierUrl(
+          'sandbox',
+          { kind, template: origin + '/{travelCode}', expiresAt: 0 },
+          'VOY-test',
+          Date.now(),
+        ),
+      ).toThrow();
+      expire();
+      await expect(r.tickets(owner, token)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      provider.close();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });

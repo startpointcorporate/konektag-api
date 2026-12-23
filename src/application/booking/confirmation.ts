@@ -6,10 +6,10 @@ type Confirmation = {
   reference: string;
   access: string;
 };
-type Message = { subject: string; html: string };
+type Message = Pick<Parameters<typeof sendEmail>[0], 'subject' | 'html' | 'attachments'>;
 export class ConfirmationService {
   constructor(
-    private templates: Record<string, (event: Confirmation) => Message>,
+    private templates: Record<string, (event: Confirmation) => Message | Promise<Message>>,
     private send = sendEmail,
   ) {}
   async handle(event: Confirmation) {
@@ -18,7 +18,7 @@ export class ConfirmationService {
     return this.send({
       to: event.recipient,
       idempotencyKey: event.product + '-order/' + event.reference,
-      ...render(event),
+      ...(await render(event)),
     });
   }
 }
