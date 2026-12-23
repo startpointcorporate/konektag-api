@@ -1,6 +1,6 @@
+import { fixture, buyer } from './booking-fixture.ts';
 import { describe, it, expect, vi } from 'vitest';
 import { BusProviders } from '../../src/application/bus/providers.ts';
-import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { isDevRelay } from '../../src/infrastructure/adapters/bus/registry.ts';
 import { BusSearchService } from '../../src/application/bus/search-service.ts';
 import { journey } from '../../src/api/bus-journey.ts';
@@ -19,8 +19,8 @@ const owner = 'a'.repeat(64);
 const names = ['Alice Test', 'Bob Test', 'Camille Test'];
 describe('sandbox journeys', () => {
   it('routes identical native references to the selected carrier only, tolerates partial downtime', async () => {
-    const p = new SandboxProvider(':memory:', Date.now, async () => true);
-    const other = new SandboxProvider(':memory:');
+    const p = fixture(':memory:', Date.now, async () => true);
+    const other = fixture(':memory:');
     Object.defineProperty(other, 'id', { value: 'other' });
     const registry = new BusProviders([p, other]);
     const service = new BusSearchService(registry, true);
@@ -29,7 +29,7 @@ describe('sandbox journeys', () => {
     const selected = results.departures.find((d) => d.reference.startsWith('other~'))!;
     const hold = await registry.hold(owner, q, selected.reference, false);
     expect(hold.departure).toEqual(selected);
-    const order = await registry.confirm(owner, hold.holdReference, names);
+    const order = await registry.confirm(owner, hold.holdReference, names, buyer);
     expect(order.orderReference).toMatch(/^other~/);
     expect(order.tickets.every((t) => t.reference.startsWith('other~'))).toBe(true);
     expect((await p.trips(owner)).upcoming).toHaveLength(0);
@@ -44,7 +44,7 @@ describe('sandbox journeys', () => {
   });
   it('respects each carrier deadline and keeps existing holds unchanged', async () => {
     let now = Date.parse('2099-12-29T04:00:00Z');
-    const p = new SandboxProvider(':memory:', () => now);
+    const p = fixture(':memory:', () => now, async () => true);
     try {
       vi.stubEnv('BUS_SANDBOX_EQ_HOLD_SECONDS', '600');
       vi.stubEnv('BUS_SANDBOX_FL_HOLD_SECONDS', '900');
@@ -74,21 +74,31 @@ describe('sandbox journeys', () => {
   it('prevents overbooking, releases expired seats and reuses a confirmed hold after restart', async () => {
     const dir = mkdtempSync(tmpdir() + '/bus-test-');
     let now = Date.now();
-    let p = new SandboxProvider(dir + '/db', () => now);
+    let p = fixture(
+      dir + '/db',
+      () => now,
+      async () => true,
+    );
     const ref = (await p.search(q)).departures[1].reference;
     const results = await Promise.allSettled([p.hold(owner, q, ref, true), p.hold('b', q, ref, true)]);
     expect(results.map((x) => x.status)).toEqual(['fulfilled', 'rejected']);
     const h = (results[0] as PromiseFulfilledResult<any>).value;
-    await expect(p.confirm('b', h.holdReference, names)).rejects.toMatchObject({ status: 404 });
-    await expect(p.confirm(owner, h.holdReference, ['One'])).rejects.toMatchObject({ status: 400 });
+    await expect(p.confirm('b', h.holdReference, names, buyer)).rejects.toMatchObject({ status: 404 });
+    await expect(p.confirm(owner, h.holdReference, ['One'], buyer)).rejects.toMatchObject({ status: 400 });
     now += 5100;
-    await expect(p.confirm(owner, h.holdReference, names)).rejects.toMatchObject({ status: 410 });
+    await expect(p.confirm(owner, h.holdReference, names, buyer)).rejects.toMatchObject({ status: 410 });
     const h2 = await p.hold(owner, q, ref, false);
-    const order = await p.confirm(owner, h2.holdReference, names);
+    await p.confirm(owner, h2.holdReference, names, buyer);
+    await p.deliverPending();
+    const order = await p.confirm(owner, h2.holdReference, names, buyer);
     p.close();
-    p = new SandboxProvider(dir + '/db', () => now);
+    p = fixture(
+      dir + '/db',
+      () => now,
+      async () => true,
+    );
     now += 700000;
-    expect(await p.confirm(owner, h2.holdReference, names)).toEqual(order);
+    expect(await p.confirm(owner, h2.holdReference, names, buyer)).toEqual(order);
     expect((await p.trips(owner)).upcoming).toEqual([order]);
     expect((await p.trips('b')).upcoming).toEqual([]);
     now = Date.parse(order.departure.arrivalTime) + 1;
@@ -111,7 +121,7 @@ describe('sandbox journeys', () => {
     expect((await journey('trips')(ctx)).status).toBe(503);
   });
   it('validates the HTTP contract from hold to trip list', async () => {
-    const p = new SandboxProvider(':memory:', Date.now, async () => true);
+    const p = fixture(':memory:', Date.now, async () => true);
     const r = new BusProviders([p]);
     const call = (op: 'holds' | 'orders' | 'trips', body?: unknown) =>
       journey(
@@ -132,7 +142,8 @@ describe('sandbox journeys', () => {
     expect(h.status).toBe(201);
     const hold = (await h.json()) as any;
     const data = { holdReference: hold.holdReference, passengers: names, email: 'guest@example.invalid' };
-    const order = (await (await call('orders', data)).json()) as any;
+    expect((await call('orders', { ...data, checkoutRequired: false })).status).toBe(400);
+    const order = (await (await call('orders', { ...data, checkoutRequired: true })).json()) as any;
     expect(order.tickets).toHaveLength(3);
     expect(order.departure.totalPrice).toBe(45000);
     expect(await (await call('orders', data)).json()).toEqual(order);

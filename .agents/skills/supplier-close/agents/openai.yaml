@@ -1,0 +1,4 @@
+interface:
+  display_name: "Clôture fournisseur"
+  short_description: "Rapprocher les ventes bus de test dans Frappe"
+  default_prompt: "Utilise $supplier-close pour vérifier la clôture sandbox et son rejeu."

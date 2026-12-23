@@ -334,3 +334,41 @@ describe('Link Pay network collection on PostgreSQL', () => {
     expect(await count(`SELECT count(*) n FROM konektag.k_operations WHERE party_id=$1`, [payer.party])).toBe(0);
   });
 });
+
+it('issues a bus link without a payer and reconciles only after authenticated Link Pay settlement', async () => {
+  const { konektag } = await import('../../src/infrastructure/adapters/bus/payments.ts');
+  const { policy } = await import('../unit/booking-fixture.ts');
+  const charge = { ...policy(), id: crypto.randomUUID(), hold: key(), amount: 45000, currency: 'XAF',
+    expires: Date.now() + 600000, language: 'fr' as const, provider: 'sandbox' };
+  const session = await konektag.open(charge);
+  expect(await konektag.open(charge)).toEqual(session);
+  expect(await konektag.pendingLinkPay!(charge, session.key)).toEqual({ slug: session.key, expires: charge.expires });
+  expect(await konektag.read(charge, session.key)).toBeNull();
+  expect((await payAs(null, session.key)).status).toBe(401);
+  const pending = await isolatedKUser(pool, 0, 'KYC_PENDING_REVIEW');
+  const denied = await payAs(pending, session.key);
+  expect(denied.status).toBe(403);
+  expect(await denied.json()).toMatchObject({ error: 'USER_KYC_REQUIRED' });
+  expect(await konektag.read(charge, session.key)).toBeNull();
+  const payer = await user('bus-' + key().slice(0, 6), 100000);
+  const previous = [process.env.BUS_SANDBOX_TEST_PAYER_ID, process.env.BUS_SANDBOX_ENABLED];
+  try {
+    process.env.BUS_SANDBOX_ENABLED = '1';
+    process.env.BUS_SANDBOX_TEST_PAYER_ID = crypto.randomUUID();
+    expect((await payAs(payer, session.key)).status).toBe(403);
+    expect(await konektag.read(charge, session.key)).toBeNull();
+    process.env.BUS_SANDBOX_TEST_PAYER_ID = payer.id;
+    const paid = await payAs(payer, session.key);
+    expect(paid.status).toBe(201);
+    expect((await payAs(payer, session.key)).status).toBe(201);
+    expect(await konektag.pendingLinkPay!(charge, session.key)).toBeNull();
+    expect(await konektag.read(charge, session.key)).toMatchObject({ id: charge.id, amount: 45000, currency: 'XAF' });
+    expect(await count('SELECT count(*) n FROM konektag.link_pay_network_transactions WHERE invoice=$1', [charge.id])).toBe(1);
+    expect(await count('SELECT count(*) n FROM konektag.link_pay_site_webhooks w JOIN konektag.link_pay_network_transactions t ON t.id=w.transaction_id WHERE t.invoice=$1', [charge.id])).toBe(0);
+  } finally {
+    for (const [i, name] of ['BUS_SANDBOX_TEST_PAYER_ID', 'BUS_SANDBOX_ENABLED'].entries()) {
+      if (previous[i] === undefined) delete process.env[name];
+      else process.env[name] = previous[i];
+    }
+  }
+});

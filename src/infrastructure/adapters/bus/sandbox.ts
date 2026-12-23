@@ -1,3 +1,13 @@
+import { sandboxDocument, type CarrierDocument } from './dossier.ts';
+import { buySandbox, type Buy, type CarrierPurchase } from './carrier.ts';
+type IssuedOrder = BusOrder & { carrierResult?: CarrierPurchase & { document?: CarrierDocument } };
+import { Engine, type Charge, type Gateway, type Policy } from '../../../application/booking/engine.ts';
+import { supplier, konektag, verified, policy } from './payments.ts';
+import { recordFrappeSale } from '../../../application/booking/close.ts';
+type Input = { names: string[]; buyer: Buyer };
+type Selection = { owner: string; q: BusSearchRequest; short: boolean };
+type Offer = import('../../../application/bus/contracts.ts').BusProviderDeparture;
+import { PaymentMail } from './payment-mail.ts';
 import { TicketMail } from './ticket-mail.ts';
 import type { sendEmail } from '../../../application/services/resend-service.ts';
 import type { Buyer } from '../../../application/bus/contracts.ts';
@@ -21,12 +31,29 @@ const inventory = (q: BusSearchRequest, departure: string) =>
 export class SandboxProvider implements BusProvider {
   readonly id = 'sandbox';
   private readonly timetable = new DemoBusSearchProvider();
+  private readonly paymentMail: PaymentMail;
   private readonly mail: TicketMail;
   private readonly db: DatabaseSync;
+  readonly engine: Engine<
+    Selection,
+    Offer,
+    BusHold,
+    Input,
+    IssuedOrder,
+    BusTrips,
+    import('../../../application/bus/contracts.ts').BusProviderResult
+  >;
   constructor(
     file: string,
     private now = Date.now,
     send?: typeof sendEmail,
+    private config: () => Policy | Promise<Policy> = policy,
+    gateways: Record<Policy['mode'], Gateway> = { supplier, konektag },
+    private ready: (c: Charge) => Promise<boolean> = async (c) =>
+      this.now() >=
+      Number(this.db.prepare('SELECT paid FROM purchases WHERE id=?').get(c.id)!.paid) +
+        Number(process.env.BUS_SANDBOX_DELAY_MS || 0),
+    private buy: Buy = buySandbox,
   ) {
     this.db = new DatabaseSync(file);
     this.db.exec(`
@@ -38,7 +65,74 @@ export class SandboxProvider implements BusProvider {
       );
       CREATE INDEX IF NOT EXISTS by_owner ON bookings(owner);
       CREATE INDEX IF NOT EXISTS by_departure ON bookings(departure);`);
+    this.paymentMail = new PaymentMail(this.db, this.now, gateways.konektag, send);
     this.mail = new TicketMail(this.db, this.now, send);
+    this.engine = new Engine<
+      Selection,
+      Offer,
+      BusHold,
+      Input,
+      IssuedOrder,
+      BusTrips,
+      import('../../../application/bus/contracts.ts').BusProviderResult
+    >(
+      this.db,
+      {
+        offers: ({ q }) => this.schedule(q),
+        available: (offer) => offer.availableSeats > 0,
+        hold: ({ owner, q, short }, offer) => this.reserve(owner, q, offer.reference, short),
+        issue: async (c, { names }) => {
+          if (!(await this.ready(c))) return null;
+          // Payment can be observed after the hold expired. Never issue over capacity.
+          const inventoryRow = this.db
+            .prepare('SELECT departure,hold FROM bookings WHERE reference=?')
+            .get(c.hold)!;
+          const booked: BusHold = JSON.parse(String(inventoryRow.hold));
+          const original = (
+            await this.timetable.search({ ...booked.query, scenario: 'success' })
+          ).departures.find((d) => d.reference === booked.departure.reference);
+          if (!original || this.used(String(inventoryRow.departure)) > original.availableSeats) return null;
+
+          const purchase = await this.buy(c, booked);
+          if (purchase.price.lines.length !== names.length) throw Error('INCOMPLETE_PURCHASE');
+          const tickets = purchase.price.lines.map((l, i) => ({
+            passenger: names[i],
+            reference: l.reference,
+          }));
+          return {
+            ...booked,
+            orderReference: c.id,
+            confirmedAt: iso(this.now()),
+            tickets,
+            carrierResult: { ...purchase, document: sandboxDocument() },
+          };
+        },
+        save: (c, { buyer }, { carrierResult, ...docs }) => {
+          this.db
+            .prepare('UPDATE bookings SET confirmed=?,purge=? WHERE reference=?')
+            .run(JSON.stringify(docs), Date.parse(docs.departure.arrivalTime) + 30 * 86400000, c.hold);
+          if (!carrierResult) throw Error('MISSING_ISSUANCE');
+          this.mail.enqueue(docs, buyer, {
+            travelCode: carrierResult.travelCode,
+            document: carrierResult.document,
+          });
+          return carrierResult.price;
+        },
+        folder: (id) => {
+          const row = this.db
+            .prepare(
+              'SELECT confirmed FROM bookings JOIN purchases ON bookings.reference=purchases.hold WHERE purchases.id=?',
+            )
+            .get(id);
+          if (!row) throw new BusFailure(404, 'ORDER_NOT_FOUND');
+          const order: BusOrder = JSON.parse(String(row.confirmed));
+          return { ...order, emailStatus: this.mail.state(order.holdReference) };
+        },
+        history: (owner) => this.list(owner),
+      },
+      gateways,
+      this.now,
+    );
   }
   close() {
     this.db.close();
@@ -46,7 +140,11 @@ export class SandboxProvider implements BusProvider {
   private atomic<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('DELETE FROM bookings WHERE purge < ?').run(this.now());
+      this.db
+        .prepare(
+          'DELETE FROM bookings WHERE purge < ? AND NOT EXISTS(SELECT 1 FROM purchases p WHERE p.hold=bookings.reference AND p.receipt IS NOT NULL AND p.done IS NULL)',
+        )
+        .run(this.now());
       const value = fn();
       this.db.exec('COMMIT');
       return value;
@@ -58,18 +156,29 @@ export class SandboxProvider implements BusProvider {
   private used(key: string) {
     const row = this.db
       .prepare(
-        'SELECT coalesce(sum(seats),0) AS n FROM bookings WHERE departure=? AND (confirmed IS NOT NULL OR expiry>?)',
+        'SELECT coalesce(sum(seats),0) AS n FROM bookings WHERE departure=? AND (confirmed IS NOT NULL OR expiry>? OR EXISTS(SELECT 1 FROM purchases p WHERE p.hold=bookings.reference AND p.receipt IS NOT NULL))',
       )
       .get(key, this.now());
     return Number(row!.n);
   }
   async search(q: BusSearchRequest) {
+    return this.engine.offers({ owner: '', q, short: false });
+  }
+  private async schedule(q: BusSearchRequest) {
     const result = await this.timetable.search(q);
     result.departures = result.departures.filter((d) => Date.parse(d.departureTime) > this.now());
     for (const d of result.departures) d.availableSeats -= this.used(inventory(q, d.reference));
     return result;
   }
   async hold(owner: string, q: BusSearchRequest, reference: string, short: boolean) {
+    const offer = (await this.engine.offers({ owner, q, short })).departures.find(
+      (o) => o.reference === reference,
+    );
+    if (!offer) throw new BusFailure(404, 'DEPARTURE_NOT_FOUND');
+    if (offer.availableSeats < q.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
+    return this.engine.hold({ owner, q, short }, offer);
+  }
+  private async reserve(owner: string, q: BusSearchRequest, reference: string, short: boolean) {
     const schedule = await this.timetable.search(q);
     const d = schedule.departures.find((x) => x.reference === reference);
     if (!d || Date.parse(d.departureTime) <= this.now()) throw new BusFailure(404, 'DEPARTURE_NOT_FOUND');
@@ -94,38 +203,86 @@ export class SandboxProvider implements BusProvider {
       return hold;
     });
   }
-  async confirm(owner: string, hold: string, passengers: string[], buyer?: Buyer) {
-    let created = false;
-    const result = this.atomic(() => {
-      const row = this.db.prepare('SELECT * FROM bookings WHERE reference=? AND owner=?').get(hold, owner);
-      if (!row) throw new BusFailure(404, 'HOLD_NOT_FOUND');
-      if (row.confirmed) return JSON.parse(String(row.confirmed)) as BusOrder;
-      if (Number(row.expiry) <= this.now()) throw new BusFailure(410, 'HOLD_EXPIRED');
-      if (row.seats !== passengers.length) throw new BusFailure(400, 'PASSENGER_COUNT');
-      const data: BusHold = JSON.parse(String(row.hold));
-      const order: BusOrder = {
-        ...data,
-        orderReference: ref('O'),
-        confirmedAt: iso(this.now()),
-        tickets: passengers.map((passenger) => ({ reference: ref('T'), passenger })),
-      };
-      this.db
-        .prepare('UPDATE bookings SET confirmed=?, purge=? WHERE reference=?')
-        .run(JSON.stringify(order), Date.parse(data.departure.arrivalTime) + 30 * 86400000, hold);
-      if (buyer) this.mail.enqueue(order, buyer);
-      created = true;
-      return order;
-    });
-    const status = created && buyer ? await this.mail.deliver(owner, hold, this.id) : this.mail.state(hold);
-    return status ? { ...result, emailStatus: status } : result;
+  async checkout(owner: string, hold: string, names: string[], buyer: Buyer) {
+    return this.engine.start(
+      owner,
+      this.id,
+      hold,
+      async () => {
+        const row = this.db.prepare('SELECT * FROM bookings WHERE reference=? AND owner=?').get(hold, owner);
+        if (!row || row.confirmed) throw new BusFailure(404, 'HOLD_NOT_FOUND');
+        if (Number(row.expiry) <= this.now()) throw new BusFailure(410, 'HOLD_EXPIRED');
+        if (row.seats !== names.length) throw new BusFailure(400, 'PASSENGER_COUNT');
+        const data: BusHold = JSON.parse(String(row.hold));
+        return {
+          ...(await this.config()),
+          amount: data.departure.totalPrice,
+          currency: data.departure.currency,
+          expires: Number(row.expiry),
+          language: buyer.language || 'fr',
+        };
+      },
+      { names, buyer },
+    );
+  }
+  async resume(owner: string, id: string) {
+    return this.engine.resume(id, owner);
+  }
+  async webhook(body: string, sig: string) {
+    await this.engine.webhook(verified(body, sig));
+  }
+  async process() {
+    this.db
+      .prepare('DELETE FROM bus_documents WHERE hold IN (SELECT hold FROM bus_mail WHERE expires<=?)')
+      .run(this.now());
+    this.db
+      .prepare("DELETE FROM purchases WHERE receipt IS NULL AND json_extract(charge,'$.expires')<?")
+      .run(this.now() - 86400000);
+    this.db
+      .prepare(
+        'UPDATE bus_mail SET recipient=NULL,pending_token=NULL WHERE expires<=? AND pending_token IS NOT NULL',
+      )
+      .run(this.now());
+
+    for (const row of this.db
+      .prepare(
+        'SELECT id,owner,charge,receipt FROM purchases WHERE done IS NULL AND (session IS NOT NULL OR receipt IS NOT NULL)',
+      )
+      .all()) {
+      const c: Charge = JSON.parse(String(row.charge));
+      if (row.receipt || (c.mode === 'konektag' && c.expires + 60000 > this.now()))
+        await this.resume(String(row.owner), c.id).catch((error) => {
+          if (error.message !== 'EXPIRED') console.warn('Booking retry deferred');
+        });
+    }
+    if (process.env.BUS_SANDBOX_FRAPPE_WRITES === '1') await this.engine.flush(recordFrappeSale);
+  }
+  async confirm(owner: string, hold: string, names: string[], buyer?: Buyer) {
+    if (!buyer) throw new BusFailure(400, 'INVALID_EMAIL');
+    const result = await this.checkout(owner, hold, names, buyer);
+    if (!('tickets' in result)) throw new BusFailure(409, 'PAYMENT_REQUIRED');
+    return result;
+  }
+  async deliverPending() {
+    for (const row of this.db
+      .prepare(
+        "SELECT b.owner,m.hold FROM bus_mail m JOIN bookings b ON m.hold=b.reference WHERE m.status='pending' AND m.expires>?",
+      )
+      .all(this.now())) {
+      await this.mail.deliver(String(row.owner), String(row.hold), this.id);
+    }
+    await this.paymentMail.deliverPending(this.id);
   }
   async tickets(owner: string, token: string) {
-    return this.mail.read(owner, token);
+    return this.mail.read(owner, token, this.id);
   }
   async retry(owner: string, hold: string) {
     return this.mail.deliver(owner, hold, this.id, true);
   }
   async trips(owner: string) {
+    return this.engine.history(owner);
+  }
+  private async list(owner: string) {
     const result: BusTrips = { upcoming: [], history: [] };
     for (const row of this.db
       .prepare(
