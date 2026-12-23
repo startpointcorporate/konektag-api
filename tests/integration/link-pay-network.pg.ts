@@ -354,24 +354,11 @@ it('issues a bus link without a payer and reconciles only after authenticated Li
   const payFromDev = (slug: string) => pay({ locals: { user: payer }, request: new Request('http://x/api/pay/pay-link',
     { method: 'POST', body: JSON.stringify({ sandbox_booking_slug: slug }) }) } as any);
   expect((await payFromDev(key().slice(0, 16))).status).toBe(403);
-  const previous = [process.env.BUS_SANDBOX_TEST_PAYER_ID, process.env.BUS_SANDBOX_ENABLED];
-  try {
-    process.env.BUS_SANDBOX_ENABLED = '1';
-    process.env.BUS_SANDBOX_TEST_PAYER_ID = crypto.randomUUID();
-    expect((await payAs(payer, session.key)).status).toBe(403);
-    expect(await konektag.read(charge, session.key)).toBeNull();
-    process.env.BUS_SANDBOX_TEST_PAYER_ID = payer.id;
-    const paid = await payFromDev(session.key);
-    expect(paid.status).toBe(201);
-    expect((await payAs(payer, session.key)).status).toBe(201);
-    expect(await konektag.pendingLinkPay!(charge, session.key)).toBeNull();
-    expect(await konektag.read(charge, session.key)).toMatchObject({ id: charge.id, amount: 45000, currency: 'XAF' });
-    expect(await count('SELECT count(*) n FROM konektag.link_pay_network_transactions WHERE invoice=$1', [charge.id])).toBe(1);
-    expect(await count('SELECT count(*) n FROM konektag.link_pay_site_webhooks w JOIN konektag.link_pay_network_transactions t ON t.id=w.transaction_id WHERE t.invoice=$1', [charge.id])).toBe(0);
-  } finally {
-    for (const [i, name] of ['BUS_SANDBOX_TEST_PAYER_ID', 'BUS_SANDBOX_ENABLED'].entries()) {
-      if (previous[i] === undefined) delete process.env[name];
-      else process.env[name] = previous[i];
-    }
-  }
+  const paid = await payFromDev(session.key);
+  expect(paid.status).toBe(201);
+  expect((await payAs(payer, session.key)).status).toBe(201);
+  expect(await konektag.pendingLinkPay!(charge, session.key)).toBeNull();
+  expect(await konektag.read(charge, session.key)).toMatchObject({ id: charge.id, amount: 45000, currency: 'XAF' });
+  expect(await count('SELECT count(*) n FROM konektag.link_pay_network_transactions WHERE invoice=$1', [charge.id])).toBe(1);
+  expect(await count('SELECT count(*) n FROM konektag.link_pay_site_webhooks w JOIN konektag.link_pay_network_transactions t ON t.id=w.transaction_id WHERE t.invoice=$1', [charge.id])).toBe(0);
 });

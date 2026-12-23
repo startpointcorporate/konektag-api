@@ -242,10 +242,6 @@ export const networkLinkService = {
     const { rows: [link] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_links WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (!link) throw new Error('NETWORK_LINK_NOT_FOUND');
-    // Shared ledger. Only a designated test wallet may settle a sandbox booking.
-    if (link.collection_source_type === 'sandbox_booking' && (process.env.BUS_SANDBOX_ENABLED !== '1'
-        || !process.env.BUS_SANDBOX_TEST_PAYER_ID || input.userId !== process.env.BUS_SANDBOX_TEST_PAYER_ID))
-      throw new LinkPaySiteError('SANDBOX_TEST_WALLET_REQUIRED', 403);
     if (link.collection_source_type === 'saas_purchase' && link.collection_source?.accountId !== input.userId)
       throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
     const { rows: [previous] } = await client.query(

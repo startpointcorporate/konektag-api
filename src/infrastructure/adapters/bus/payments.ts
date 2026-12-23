@@ -101,7 +101,9 @@ export const konektag: Gateway = {
         currency: c.currency,
       },
       sandboxBooking: { orderId: c.id },
-      description: 'Konektag Bus (sandbox)',
+      description: c.language === 'en'
+        ? 'Bus demo. Tickets are simulated. Confirming payment debits your Points K balance. Use test funds only.'
+        : 'Bus en démonstration. Billets fictifs. Confirmer débite votre solde de Points K. Utilisez un solde de test.',
       expiration: new Date(c.expires),
     });
     if (!/^[a-f0-9]{16}$/.test(link.url_slug)) throw Error('CHECKOUT_UNAVAILABLE');
