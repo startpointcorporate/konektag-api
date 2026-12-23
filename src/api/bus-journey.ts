@@ -31,6 +31,12 @@ export function journey(
         return json({ emailStatus: await provider.retry(owner, data.holdReference) });
       }
       if (operation === 'orders') {
+        if (Object.keys(data).length === 1 && typeof data.resumeLink === 'string') {
+          if (ctx.request.headers.get('x-bus-account') !== '1' || !/^[a-f0-9]{16}$/.test(data.resumeLink))
+            throw new BusFailure(400, 'INVALID_REQUEST');
+          provider.rememberPayment?.(owner, data.resumeLink);
+          return json({ accepted: true });
+        }
         if (Object.keys(data).length === 1 && typeof data.orderReference === 'string')
           return json(await provider.resume(owner, data.orderReference));
         if (

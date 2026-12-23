@@ -6,7 +6,6 @@ import {
   type BusSearchRequest,
   type BusHold,
   type BusOrder,
-  type BusTrips,
 } from './contracts.ts';
 
 function externalHold(provider: string, h: BusHold): BusHold {
@@ -94,11 +93,20 @@ export class BusProviders implements BusProvider {
     const [p, key] = this.resolve(ref);
     return p.retry(owner, key);
   }
+  rememberPayment(owner: string, slug: string) {
+    for (const provider of this.providers.values()) provider.rememberPayment?.(owner, slug);
+  }
   async trips(owner: string, account = false) {
     const { values, partial } = await this.collect((p) => p.trips(owner, account));
-    const orders = (group: keyof BusTrips) =>
+    const orders = (group: 'upcoming' | 'history') =>
       values.flatMap(({ id, data }) => data[group].map((o) => externalOrder(id, o)));
     return {
+      pending: values.flatMap(({ id, data }) => data.pending.map(item => ({
+        ...item,
+        ...(item.holdReference && { holdReference: id + '~' + item.holdReference }),
+        ...(item.orderReference && { orderReference: id + '~' + item.orderReference }),
+        departure: { ...item.departure, reference: id + '~' + item.departure.reference },
+      }))).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt)),
       upcoming: orders('upcoming').sort((a, b) =>
         a.departure.departureTime.localeCompare(b.departure.departureTime),
       ),
