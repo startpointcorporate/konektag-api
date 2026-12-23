@@ -29773,6 +29773,8 @@ paths:
         - points-k
       description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
         responses and business rules. Session/API authentication and account restrictions run before the handler.
+        paymentCountry and providerKeys identify configured network providers by logical key. No credentials are
+        returned.
       parameters: []
       responses:
         "200":
@@ -29800,7 +29802,18 @@ paths:
         - points-k
       description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
         responses and business rules. Session/API authentication and account restrictions run before the handler.
-      parameters: []
+      parameters:
+        - name: x-recharge-provider-key
+          in: header
+          schema:
+            type: string
+        - name: X-Recharge-Provider-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Optional configuration constraint checked against the routed network, payment mode and signed funding
+            selection. Does not grant payment authorization.
       responses:
         "200":
           description: Response from the migrated handler

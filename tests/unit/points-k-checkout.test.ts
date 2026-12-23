@@ -258,3 +258,25 @@ describe('Points K native mode decides the PSP server-side', () => {
     ]);
   });
 });
+
+it('lists only configured network keys and freezes the Web selection before payment', async () => {
+  vi.stubEnv('KTG_FR_STRIPE_TEST_SECRET_KEY','sk_test_fixture');
+  vi.stubEnv('KTG_FR_STRIPE_TEST_PUBLISHABLE_KEY','pk_test_fixture');
+  vi.stubEnv('KTG_FR_STRIPE_LIVE_SECRET_KEY','sk_test_wrong');
+  vi.stubEnv('KTG_FR_STRIPE_LIVE_PUBLISHABLE_KEY','pk_live_fixture');
+  try {
+    const f = fixture();
+    const input = {keycloakId:'kc',userId:'u',country:'BE',customer:'CUST',quotation:'QTN',modeOfPayment:'CB'};
+    const createOrder = vi.fn(async () => ({order:{},checkoutToken:'demo'}));
+    const deps = {route:async()=>route,site:()=>f.site,context:f.context,createOrder:createOrder as any};
+    const result = await readPointsKCheckout(input,deps);
+    expect(result.paymentCountry).toBe('FR');
+    expect(result.providerKeys).toEqual(['KTG_FR_STRIPE_TEST']);
+    expect(JSON.stringify(result)).not.toContain('sk_test_fixture');
+    for (const key of ['KTG_LB_STRIPE_TEST','KTG_FR_STRIPE_LIVE','KTG_CG_PAWAPAY_SANDBOX',''])
+      await expect(createPointsKCheckout({...input,expectedProviderKey:key},deps)).rejects.toMatchObject({code:'PROVIDER_CONFIGURATION_NOT_ALLOWED'});
+    expect(f.site.call).not.toHaveBeenCalled();
+    await createPointsKCheckout({...input,expectedProviderKey:'KTG_FR_STRIPE_TEST'},deps);
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({metadata:expect.objectContaining({erpnextPointsK:expect.objectContaining({expectedProviderKey:'KTG_FR_STRIPE_TEST'})})}));
+  } finally { vi.unstubAllEnvs(); }
+});

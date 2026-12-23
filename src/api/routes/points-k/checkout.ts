@@ -26,6 +26,7 @@ export const POST: RouteHandler = async ({ request, locals }) => {
   if (!locals.user) return response({ error: 'Unauthorized' }, 401);
   const parsed = create.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return response({ error: 'INVALID_REQUEST' }, 400);
-  try { return response(await createPointsKCheckout({ ...parsed.data, keycloakId: locals.user.keycloak_id, userId: locals.user.id }), 201); }
+  try { return response(await createPointsKCheckout({ ...parsed.data,
+    expectedProviderKey: request.headers.get('x-recharge-provider-key') ?? undefined, keycloakId: locals.user.keycloak_id, userId: locals.user.id }), 201); }
   catch (error) { return failure(error); }
 };

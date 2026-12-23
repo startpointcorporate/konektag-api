@@ -1163,6 +1163,9 @@ export const apiPaymentCheckoutService = {
           throw new ApiPaymentConflictError('Wallet recharge requires an externally funded selected Payment Context');
         }
         // The provider is never chosen by the browser for Points K: only the PSP of the native mode is accepted.
+        const expectedKey = (order.order_metadata?.erpnextPointsK as { expectedProviderKey?: string } | undefined)?.expectedProviderKey;
+        if (expectedKey && settlementContext?.providerConfigurationKey !== expectedKey)
+          throw new ApiPaymentConflictError('Payment configuration does not match the recharge');
         if (frozenProvider && (settlementContext!.provider !== frozenProvider.provider || settlementContext!.rail !== frozenProvider.rail)) {
           throw new ApiPaymentConflictError('Selected Payment Context does not match the ERPNext Points K Mode of Payment');
         }
