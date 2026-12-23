@@ -1739,12 +1739,12 @@
       "compensation"
     ],
     "assertions": [
-      "Real application service: Keycloak creation, encrypted local user, legal consent snapshots, audit/outbox, idempotency duplicate refusal and compensation on insertion failure."
+      "Real application service: Keycloak creation, encrypted local user, same country for residence and legal consent at registration, legal consent snapshots, audit/outbox, idempotency duplicate refusal and compensation on insertion failure."
     ],
     "constraints": [
       "Faked UnitOfWork/repositories: SQL transactions and real provider connectivity are not certified."
     ],
-    "sha256": "d15fd4076a8c6f8899cd58cb787d89c18377dea1747d5a9f220bdba2065642af",
+    "sha256": "0e1ddc48c579ae74da04afa1f285714ca58d78be7e87eb3791bb4ba0ec35fa0a",
     "tests": [
       "registers through the real application service, writes legal evidence and emits a PII-free event",
       "rejects a duplicate idempotency key before a second Keycloak account or event",
