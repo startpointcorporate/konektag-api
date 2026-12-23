@@ -342,7 +342,9 @@ it('issues a bus link without a payer and reconciles only after authenticated Li
     expires: Date.now() + 600000, language: 'fr' as const, provider: 'sandbox' };
   const session = await konektag.open(charge);
   expect(await konektag.open(charge)).toEqual(session);
-  expect(await konektag.pendingLinkPay!(charge, session.key)).toEqual({ slug: session.key, expires: charge.expires });
+  expect(await konektag.pendingLinkPay!(charge, session.key)).toEqual({
+    slug: session.key, expires: charge.expires, description: 'Billets de bus (démo)', quantityK: expect.any(Number),
+  });
   expect(await konektag.read(charge, session.key)).toBeNull();
   expect((await payAs(null, session.key)).status).toBe(401);
   const pending = await isolatedKUser(pool, 0, 'KYC_PENDING_REVIEW');

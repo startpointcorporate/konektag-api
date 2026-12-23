@@ -92,7 +92,8 @@ export const networkLinkService = {
 
   async sandboxBookingState(slug: string) {
     const { rows: [row] } = await pool.query(
-      `SELECT ci.amount, ci.currency, ci.status, ci.expiration, nl.network_site, nl.beneficiary_site,
+      `SELECT ci.amount, ci.currency, ci.status, ci.expiration, ci.service_description, ci.quantity_k,
+              nl.network_site, nl.beneficiary_site,
               nl.collection_source->>'orderId' AS booking, t.id AS transaction_id, t.gross_minor,
               t.paid_at, t.currency AS paid_currency, t.invoice, t.network_site AS paid_network,
               t.beneficiary_site AS paid_beneficiary, k.status AS operation
