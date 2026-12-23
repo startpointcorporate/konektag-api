@@ -73,7 +73,7 @@ export class PaymentMail {
           html: `<h2>${title}</h2><p>${c.id} · ${c.amount} ${c.currency}</p>
  <p>${fr ? 'Payez avant le' : 'Pay before'} ${time} (${fr ? 'heure du Congo' : 'Congo time'}).</p>
  <p><a href="${link}">${fr ? 'Payer ma réservation' : 'Pay for my booking'}</a></p>
- <p>${fr ? 'Lien personnel de test. Ne le transférez pas. Les billets seront envoyés après paiement et confirmation du transporteur.' : 'Private test link. Do not forward it. Tickets will follow after payment and carrier confirmation.'}</p>`,
+ <p>${fr ? 'Lien personnel. Ne le transférez pas. Les billets sont fictifs. Confirmer débite votre solde de Points K. Utilisez un solde de test. Les billets seront envoyés après paiement et confirmation du transporteur.' : 'Private link. Do not forward it. Tickets are simulated. Confirming payment debits your Points K balance. Use test funds only. Tickets will follow after payment and carrier confirmation.'}</p>`,
         });
       } catch {
         /* Retry without logging checkout URLs or buyer details. */

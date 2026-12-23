@@ -87,7 +87,7 @@ function documentJourney(paths) {
     const op=paths['/api/public/bus/'+name][method];
     op.tags=['bus'];
     op.summary=summary;
-    op.description=description+' Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Only the designated test wallet may spend Points K. Tickets are simulated.';
+    op.description=description+' Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Link Pay debits the shared Points K balance on confirmation. Tickets are simulated.';
     op.security=[];
     op.parameters=[{name:'X-Bus-Owner',in:'header',required:true,description:'Opaque session or account scope supplied by the trusted relay only.',schema:{type:'string',pattern:'^[a-f0-9]{64}$'}}];
     if(input)op.requestBody={required:true,content:content(input)};
