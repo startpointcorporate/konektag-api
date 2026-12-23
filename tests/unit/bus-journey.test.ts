@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BusProviders } from '../../src/application/bus/providers.ts';
 import { SandboxProvider } from '../../src/infrastructure/adapters/bus/sandbox.ts';
 import { isDevRelay } from '../../src/infrastructure/adapters/bus/registry.ts';
@@ -41,6 +41,35 @@ describe('sandbox journeys', () => {
     expect(() => new BusProviders([p, p])).toThrow();
     p.close();
     other.close();
+  });
+  it('respects each carrier deadline and keeps existing holds unchanged', async () => {
+    let now = Date.parse('2099-12-29T04:00:00Z');
+    const p = new SandboxProvider(':memory:', () => now);
+    try {
+      vi.stubEnv('BUS_SANDBOX_EQ_HOLD_SECONDS', '600');
+      vi.stubEnv('BUS_SANDBOX_FL_HOLD_SECONDS', '900');
+      const [eq, fl] = (await p.search(q)).departures;
+      const first = await p.hold(owner, q, eq.reference, false);
+      const second = await p.hold(owner, q, fl.reference, false);
+      expect(Date.parse(first.expiresAt) - now).toBe(600000);
+      expect(Date.parse(second.expiresAt) - now).toBe(900000);
+      vi.stubEnv('BUS_SANDBOX_EQ_HOLD_SECONDS', '1200');
+      const next = await p.hold('other', q, eq.reference, false);
+      expect(Date.parse(next.expiresAt) - now).toBe(1200000);
+      now += 600000;
+      expect((await p.search(q)).departures.slice(0, 2).map(d => d.availableSeats)).toEqual([5, 1]);
+      now += 300000;
+      expect((await p.search(q)).departures[1].availableSeats).toBe(4);
+      now = Date.parse(eq.departureTime) - 20000;
+      expect(Date.parse((await p.hold(owner, q, eq.reference, false)).expiresAt)).toBe(now + 20000);
+      vi.stubEnv('BUS_SANDBOX_EQ_HOLD_SECONDS', '2');
+      expect(Date.parse((await p.hold(owner, q, eq.reference, true)).expiresAt)).toBe(now + 2000);
+      vi.stubEnv('BUS_SANDBOX_EQ_HOLD_SECONDS', '-1');
+      await expect(p.hold(owner, { ...q, travelers: 1 }, eq.reference, false)).rejects.toThrow('Invalid carrier hold duration');
+    } finally {
+      vi.unstubAllEnvs();
+      p.close();
+    }
   });
   it('prevents overbooking, releases expired seats and reuses a confirmed hold after restart', async () => {
     const dir = mkdtempSync(tmpdir() + '/bus-test-');

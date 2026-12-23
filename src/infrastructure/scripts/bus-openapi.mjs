@@ -97,7 +97,7 @@ function documentJourney(paths) {
       op.responses[status]={description:label,content:content({type:'object',required:['error'],properties:{error:string}})};
     op['x-response-schema-scope']='Dedicated bus provider contract';
   }
-  describe('holds','post','Hold seats','Select an opaque search reference. The provider rechecks available seats and calculates the group total. Default sandbox duration 10 min, short duration 5 s.',
+  describe('holds','post','Hold seats','Select an opaque search reference. The provider rechecks available seats and calculates the group total. The carrier sets expiresAt at reservation time, no later than departure. Existing deadlines are fixed. Sandbox defaults are 10 min for Équateur Express and 15 min for Fleuve Voyages. The sandbox short test caps the duration at 5 s.',
     object({...query.properties,reference:string,short:{type:'boolean',default:false},scenario:{type:'string',enum:['success','partial','empty','unavailable']}},[...query.required,'reference']),hold,201,{400:'Invalid selection',404:'Unknown departure',409:'INSUFFICIENT_SEATS'});
   describe('orders','post','Confirm a test order','One passenger name per seat. The hold reference is the idempotency key. A repeat returns the same order and ticket references.',
     object({holdReference:string,email:{type:'string',format:'email',description:'Account profile email from the relay, or guest buyer contact.'},passengers:{...list({type:'string',minLength:2,maxLength:80}),minItems:1,maxItems:20}}),order,200,{400:'Invalid passengers',404:'Unknown hold',410:'HOLD_EXPIRED',429:'Mail rate limit'});
