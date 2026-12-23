@@ -1,8 +1,8 @@
 import { openSandboxCheckout } from './carrier.ts';
 import { bookingPolicy } from '../../../application/booking/routing.ts';
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
-const dev = 'https://dev.konektag.eu';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import type { Charge, Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
+import { majorToMinor } from '../../../application/services/pay/money-unit.ts';
 export function policy() {
   if (
     process.env.BUS_SANDBOX_CONTRACT_SITE !== 'CONGO' ||
@@ -46,84 +46,92 @@ export const supplier: Gateway = {
     throw Error('WEBHOOK_REQUIRED');
   },
 };
-const loadCheckout = () =>
+const load = () =>
   Promise.all([
-    import('../../../application/services/pay/api-payment-checkout-service.ts'),
-    import('../../database/pool.ts'),
+    import('../../../application/link-pay/network-link-service.ts'),
+    import('../../../application/link-pay/frappe-site-routing.ts'),
   ]);
-let checkoutModule: ReturnType<typeof loadCheckout> | undefined;
-function checkoutService() {
-  return (checkoutModule ??= loadCheckout().catch((error) => {
-    checkoutModule = undefined;
+let serviceModules: ReturnType<typeof load> | undefined;
+function services() {
+  return (serviceModules ??= load().catch((error) => {
+    serviceModules = undefined;
     throw error;
   }));
 }
-async function networkCheckout(merchant: string) {
-  const [{ apiPaymentCheckoutService }, { default: pool }] = await checkoutService();
-  if ((await apiPaymentCheckoutService.resolveBeneficiaryType(pool, merchant)) !== 'NETWORK')
-    throw Error('CHECKOUT_BENEFICIARY_MISMATCH');
-  return apiPaymentCheckoutService;
+async function state(c: Charge, slug: string) {
+  const [{ networkLinkService }] = await services();
+  const row = await networkLinkService.sandboxBookingState(slug);
+  if (
+    !row ||
+    row.booking !== c.id ||
+    row.network_site !== c.route.site ||
+    row.beneficiary_site !== c.route.site ||
+    row.currency !== c.currency ||
+    Number(row.amount) !== majorToMinor(String(c.amount), c.currency) ||
+    new Date(row.expiration).getTime() !== c.expires
+  )
+    throw Error('MISMATCH');
+  return row;
 }
 export const konektag: Gateway = {
   async open(c) {
-    await networkCheckout(c.merchant);
-    const { createMerchantCheckout } = await import('../../../application/services/pay/merchant-checkout.ts');
-    const back =
-      dev + (c.language === 'en' ? '/en/account/trips/' : '/compte/mes-voyages/') + '?booking=' + c.id;
-    const result = await createMerchantCheckout(
-      {
-        merchantProfileId: c.merchant,
-        purpose: 'merchant_payment',
-        metadata: { holdExpires: c.expires },
-        environment: 'sandbox',
-        merchantTransactionId: c.id,
-        label: 'Konektag Bus (sandbox)',
-        payerIdentity: c.id,
-        currency: c.currency,
-        items: [{ label: 'Bus', quantity: 1, unitAmount: c.amount }],
-        redirectUrls: { successUrl: back, pendingUrl: back, cancelUrl: back },
-      },
-      c.language,
-    );
+    const [{ networkLinkService }, { beneficiaryTerms, originKey }] = await services();
+    const site = c.route.site;
+    const terms = await beneficiaryTerms(site, site);
     if (
-      !result.checkoutUrl ||
-      result.order.environment !== 'sandbox' ||
-      result.order.merchantTransactionId !== c.id ||
-      result.order.currency !== c.currency ||
-      Number(result.order.subtotalAmount) !== c.amount ||
-      result.order.purpose !== 'merchant_payment'
+      terms.country !== c.contract.providerCountry ||
+      terms.currency !== c.currency ||
+      terms.networkSite !== site ||
+      terms.beneficiarySite !== site
     )
-      throw Error('CHECKOUT_UNAVAILABLE');
+      throw Error('CHECKOUT_BENEFICIARY_MISMATCH');
+    const link = await networkLinkService.create({
+      site,
+      terms,
+      originKey: originKey(
+        site,
+        createHash('sha256')
+          .update('sandbox-booking:' + c.id)
+          .digest('hex'),
+      ),
+      invoice: {
+        name: c.id,
+        company: c.contract.company,
+        amountMajor: String(c.amount),
+        currency: c.currency,
+      },
+      sandboxBooking: { orderId: c.id },
+      description: 'Konektag Bus (sandbox)',
+      expiration: new Date(c.expires),
+    });
+    if (!/^[a-f0-9]{16}$/.test(link.url_slug)) throw Error('CHECKOUT_UNAVAILABLE');
     return {
-      key: result.order.id,
-      url: result.checkoutUrl,
+      key: link.url_slug,
+      url: 'https://dev.konektag.eu' + (c.language === 'en' ? '/en' : '') + '/pay/l/' + link.url_slug + '/',
     };
   },
-  async read(c, key) {
-    const apiPaymentCheckoutService = await networkCheckout(c.merchant);
-    const order = await apiPaymentCheckoutService.getOrder(key, { merchantProfileId: c.merchant });
+  async pendingLinkPay(c, slug) {
+    const row = await state(c, slug);
+    return row.status === 'ISSUED' && !row.transaction_id ? { slug, expires: c.expires } : null;
+  },
+  async read(c, slug) {
+    const row = await state(c, slug);
+    if (!row.transaction_id || row.operation !== 'completed' || row.status !== 'CONSUMED') return null;
     if (
-      order.id !== key ||
-      order.purpose !== 'merchant_payment' ||
-      (order.state === 'paid' && order.paymentMethod !== 'sandbox') ||
-      order.environment !== 'sandbox' ||
-      order.merchantTransactionId !== c.id ||
-      order.amountUnit === 'MINOR' ||
-      Number(order.subtotalAmount) !== c.amount ||
-      Number(order.totalAmount) !== c.amount + Number(order.feeAmount) ||
-      Number(order.taxAmount) !== 0 ||
-      order.currency !== c.currency
+      row.invoice !== c.id ||
+      row.paid_currency !== c.currency ||
+      Number(row.gross_minor) !== Number(row.amount) ||
+      row.paid_network !== c.route.site ||
+      row.paid_beneficiary !== c.route.site ||
+      !row.paid_at
     )
       throw Error('MISMATCH');
-
-    return order.state === 'paid'
-      ? {
-          id: order.merchantTransactionId,
-          reference: key,
-          paidAt: Date.parse(String(order.paidAt)),
-          amount: Number(order.subtotalAmount),
-          currency: order.currency,
-        }
-      : null;
+    return {
+      id: c.id,
+      reference: row.transaction_id,
+      amount: c.amount,
+      currency: c.currency,
+      paidAt: new Date(row.paid_at).getTime(),
+    };
   },
 };

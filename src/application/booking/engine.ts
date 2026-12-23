@@ -8,7 +8,6 @@ export type Policy = {
   route: KonektagSiteRoute;
   mode: 'supplier' | 'konektag';
   commercial: Commercial;
-  merchant: string;
   contract: { providerCountry: string; site: string; company: string };
 };
 export type Charge = Policy & {
@@ -104,7 +103,6 @@ export class Engine<Q, O, H, I, D, T, Results> {
         !Number.isSafeInteger(c.amount * 10000) ||
         c.amount <= 0 ||
         !['commission', 'free_price', 'suggested_price'].includes(c.commercial) ||
-        (c.mode === 'konektag' && !c.merchant) ||
         !['supplier', 'konektag'].includes(c.mode)
       )
         throw Error('CONFIG');

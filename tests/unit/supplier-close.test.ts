@@ -185,7 +185,6 @@ it('uses the carrier network without requesting buyer residence and rejects a di
     MARKETPLACE_FRAPPE_CONGO_URL: 'https://congo.invalid',
     MARKETPLACE_FRAPPE_CONGO_API_KEY: 'fixture',
     MARKETPLACE_FRAPPE_CONGO_API_SECRET: 'fixture',
-    MARKETPLACE_FRAPPE_CONGO_SANDBOX_MERCHANT: 'network-cg',
   };
   const deps = {
     env,
@@ -193,7 +192,6 @@ it('uses the carrier network without requesting buyer residence and rejects a di
   };
   const config = await bookingPolicy('konektag', 'free_price', policy().contract, deps);
   expect(config.route).toMatchObject({ site: 'CONGO', paymentCountry: 'CG' });
-  expect(config.merchant).toBe('network-cg');
   await expect(
     bookingPolicy('supplier', 'commission', { ...policy().contract, site: 'EUROPE' }, deps),
   ).rejects.toThrow('CONTRACT_SITE_MISMATCH');

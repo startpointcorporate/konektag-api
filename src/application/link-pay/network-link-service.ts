@@ -73,12 +73,31 @@ const LINK_SELECT = `SELECT ci.*, nl.* FROM konektag.checkout_intents ci
   JOIN konektag.link_pay_network_links nl ON nl.checkout_intent_id = ci.id`;
 
 export const networkLinkService = {
+  async sandboxBookingState(slug: string) {
+    const { rows: [row] } = await pool.query(
+      `SELECT ci.amount, ci.currency, ci.status, ci.expiration, nl.network_site, nl.beneficiary_site,
+              nl.collection_source->>'orderId' AS booking, t.id AS transaction_id, t.gross_minor,
+              t.paid_at, t.currency AS paid_currency, t.invoice, t.network_site AS paid_network,
+              t.beneficiary_site AS paid_beneficiary, k.status AS operation
+         FROM konektag.checkout_intents ci
+         JOIN konektag.link_pay_network_links nl ON nl.checkout_intent_id=ci.id
+         LEFT JOIN konektag.link_pay_network_transactions t ON t.checkout_intent_id=ci.id
+         LEFT JOIN konektag.k_operations k ON k.id=t.k_operation_id
+        WHERE ci.public_id=$1 AND ci.source_type='payment_link' AND nl.collection_source_type='sandbox_booking'`,
+      [slug]);
+    return row;
+  },
+
   /** One link per origin key; a replay of the key returns it, a different invoice or amount is refused. */
   async create(params: { site: string; originKey: string; invoice: VerifiedInvoice; terms: BeneficiaryTerms;
-    description: string; expiration: Date; source?: RestaurantSource; saasPurchase?: SaasPurchaseSource }) {
+    description: string; expiration: Date; sandboxBooking?: {orderId:string}; source?: RestaurantSource; saasPurchase?: SaasPurchaseSource }) {
     const { invoice, terms, saasPurchase } = params;
-    const sourceType = saasPurchase ? 'saas_purchase' : params.source ? 'restaurant_order' : 'invoice';
-    const sourceData = saasPurchase ?? params.source;
+    const booking = params.sandboxBooking;
+    if (booking && (saasPurchase || params.source || booking.orderId !== invoice.name
+        || params.site !== terms.beneficiarySite || params.site !== terms.networkSite))
+      throw new Error('INVALID_BOOKING_SOURCE');
+    const sourceType = booking ? 'sandbox_booking' : saasPurchase ? 'saas_purchase' : params.source ? 'restaurant_order' : 'invoice';
+    const sourceData = booking ?? saasPurchase ?? params.source;
     if (saasPurchase && params.source) throw new Error('AMBIGUOUS_LINK_PAY_SOURCE');
     if (invoice.currency !== terms.currency) throw new Error('INVOICE_CURRENCY_MISMATCH');
     const amountMinor = majorToMinor(invoice.amountMajor, terms.currency);
@@ -91,6 +110,10 @@ export const networkLinkService = {
       const { rows: [existing] } = await client.query(`${LINK_SELECT} WHERE nl.origin_key = $1`, [params.originKey]);
       if (existing) {
         await client.query('COMMIT');
+        if (booking && (existing.issuer_site !== params.site || existing.network_site !== params.site
+          || existing.collection_source?.orderId !== booking.orderId || existing.invoice_company !== invoice.company
+          || new Date(existing.expiration).getTime() !== params.expiration.getTime()))
+          throw new Error('IDEMPOTENCY_KEY_REUSED');
         if (Number(existing.amount) !== amountMinor || existing.currency !== terms.currency || existing.invoice !== invoice.name
           || (params.source ? existing.collection_source?.attempt !== params.source.attempt
             || existing.collection_source?.posProfile !== params.source.posProfile
@@ -144,6 +167,7 @@ export const networkLinkService = {
   async getBySlug(slug: string, db: Db = pool) {
     const { rows: [row] } = await db.query(`${LINK_SELECT} WHERE ci.public_id = $1 AND ci.source_type = 'payment_link'`, [slug]);
     return row ? { ...mapNetworkLink(row), checkoutIntentId: row.checkout_intent_id as string, valuation: row.quote_valuation,
+      isSandboxBooking: row.collection_source_type === 'sandbox_booking',
       isSaasPurchase: row.collection_source_type === 'saas_purchase',
       source: row.collection_source_type === 'restaurant_order' ? RestaurantSourceSchema.parse(row.collection_source) : null } : null;
   },
@@ -218,6 +242,10 @@ export const networkLinkService = {
     const { rows: [link] } = await client.query(
       'SELECT * FROM konektag.link_pay_network_links WHERE checkout_intent_id = $1', [input.checkoutIntentId]);
     if (!link) throw new Error('NETWORK_LINK_NOT_FOUND');
+    // Shared ledger. Only a designated test wallet may settle a sandbox booking.
+    if (link.collection_source_type === 'sandbox_booking' && (process.env.BUS_SANDBOX_ENABLED !== '1'
+        || !process.env.BUS_SANDBOX_TEST_PAYER_ID || input.userId !== process.env.BUS_SANDBOX_TEST_PAYER_ID))
+      throw new LinkPaySiteError('SANDBOX_TEST_WALLET_REQUIRED', 403);
     if (link.collection_source_type === 'saas_purchase' && link.collection_source?.accountId !== input.userId)
       throw new LinkPaySiteError('SUBSCRIPTION_CHECKOUT_NOT_OWNED', 403);
     const { rows: [previous] } = await client.query(
@@ -270,7 +298,9 @@ export const networkLinkService = {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
       [input.checkoutIntentId, kOperationId, input.userId, link.beneficiary_site, link.network_site, link.invoice,
        input.currency, split.gross, split.fee, split.net, input.quantityK]);
-    await enqueueSiteWebhooks(client, { transaction, link, slug: input.slug });
+    // The booking worker reconciles the transaction. A booking is not a Frappe invoice.
+    if (link.collection_source_type !== 'sandbox_booking')
+      await enqueueSiteWebhooks(client, { transaction, link, slug: input.slug });
     return { kOperationId, transactionId: transaction.id as string };
   },
 };

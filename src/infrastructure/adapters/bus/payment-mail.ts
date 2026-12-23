@@ -61,9 +61,8 @@ export class PaymentMail {
           timeStyle: 'medium',
           timeZone: 'Africa/Brazzaville',
         }).format(deadline);
-        const site = new URL(process.env.PUBLIC_SITE_URL || '');
-        if (site.protocol !== 'https:') throw Error('INVALID_SITE');
-        const link = new URL((fr ? '/pay/l/' : '/en/pay/l/') + payment.slug + '/', site.origin).href;
+        const link = 'https://dev.konektag.eu' + (fr ? '' : '/en') + '/pay/l/' + payment.slug + '/';
+        if (link !== session.url) throw Error('MISMATCH');
         const title = fr ? 'Paiement en attente' : 'Payment pending';
         sent = await this.send({
           to: JSON.parse(String(row.input)).buyer.email,

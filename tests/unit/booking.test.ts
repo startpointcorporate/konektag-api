@@ -17,15 +17,15 @@ const q = {
 };
 const names = ['Alice', 'Basile', 'Carine'];
 const owner = 'a'.repeat(64);
-const checkout = vi.hoisted(() => ({
-  resolveBeneficiaryType: vi.fn(),
-  getOrder: vi.fn(),
-  createOrder: vi.fn(),
+const checkout = vi.hoisted(() => ({ terms: vi.fn(), create: vi.fn(), query: vi.fn() }));
+vi.mock('../../src/application/link-pay/network-link-service.ts', () => ({
+  networkLinkService: { create: checkout.create, sandboxBookingState: checkout.query },
 }));
-vi.mock('../../src/application/services/pay/api-payment-checkout-service.ts', () => ({
-  apiPaymentCheckoutService: checkout,
+vi.mock('../../src/application/link-pay/frappe-site-routing.ts', () => ({
+  beneficiaryTerms: checkout.terms,
+  originKey: (site: string, key: string) => site + ':' + key,
 }));
-vi.mock('../../src/infrastructure/database/pool.ts', () => ({ default: {} }));
+vi.mock('../../src/infrastructure/database/pool.ts', () => ({ default: { query: checkout.query } }));
 for (const mode of ['supplier', 'konektag'] as const)
   it(mode + ' validates payment, survives restart, issues once and reconciles', async () => {
     const dir = mkdtempSync(tmpdir() + '/booking-');
@@ -36,7 +36,7 @@ for (const mode of ['supplier', 'konektag'] as const)
     let now = Date.now();
     const send = vi.fn(async (_: any) => true);
     const site = 'CONGO';
-    checkout.resolveBeneficiaryType.mockResolvedValue('NETWORK');
+    vi.clearAllMocks();
     const country = 'CG';
     const prefix = 'MARKETPLACE_FRAPPE_' + site + '_';
     vi.stubEnv('ERPNEXT_URL', 'https://wrong.invalid');
@@ -51,7 +51,6 @@ for (const mode of ['supplier', 'konektag'] as const)
       INTEGRATION_SECRET: 'secret-' + site,
       LEGAL_ENTITY: 'entity-' + site,
       REGULATORY_PROFILE: 'test',
-      SANDBOX_MERCHANT: 'sandbox',
     }))
       vi.stubEnv(prefix + suffix, value);
     const database = {
@@ -89,47 +88,57 @@ for (const mode of ['supplier', 'konektag'] as const)
       const start = () =>
         p.checkout(owner, h.holdReference, names, { ...buyer, account: mode === 'supplier', language: 'en' });
       const order = {
-        id: 'checkout-id',
-        purpose: 'merchant_payment',
-        paymentMethod: 'sandbox',
-        environment: 'sandbox',
-        state: 'pending',
-        expiresAt: new Date(now + 600000).toISOString(),
-        paidAt: new Date(now).toISOString(),
+        booking: '',
+        network_site: site,
+        beneficiary_site: site,
         currency: 'XAF',
-        subtotalAmount: 45000,
-        totalAmount: 45000,
-        taxAmount: 0,
-        feeAmount: 0,
-        merchantTransactionId: '',
+        amount: 45000,
+        expiration: h.expiresAt,
+        status: 'ISSUED',
+        transaction_id: '',
+        operation: '',
+        invoice: '',
+        gross_minor: 45000,
+        paid_network: site,
+        paid_beneficiary: site,
+        paid_currency: 'XAF',
+        paid_at: new Date(now),
       };
-      checkout.createOrder.mockImplementation(async (x) => {
-        order.merchantTransactionId = x.merchantTransactionId;
-        return { order, checkoutToken: 'fixture' };
+      checkout.query.mockImplementation(async () => order);
+      checkout.terms.mockResolvedValue({
+        country,
+        currency: 'XAF',
+        networkSite: site,
+        beneficiarySite: site,
       });
-      checkout.getOrder.mockImplementation(async () => order);
+      checkout.create.mockImplementation(async (x) => {
+        order.booking = x.sandboxBooking.orderId;
+        return { url_slug: '1234567890abcdef' };
+      });
       if (mode === 'konektag') {
-        checkout.resolveBeneficiaryType.mockResolvedValueOnce('MERCHANT');
+        checkout.terms.mockResolvedValueOnce({ beneficiarySite: 'OTHER' });
         await expect(start()).rejects.toThrow('CHECKOUT_BENEFICIARY_MISMATCH');
-        expect(checkout.createOrder).not.toHaveBeenCalled();
+        expect(checkout.create).not.toHaveBeenCalled();
       }
       const [initial, replay] = await Promise.all([start(), start()]);
       expect(replay).toEqual(initial);
-      if (mode === 'konektag') expect(checkout.createOrder).toHaveBeenCalledTimes(1);
+      if (mode === 'konektag') expect(checkout.create).toHaveBeenCalledTimes(1);
       if (!('status' in initial)) throw Error('premature issuance');
       expect(initial.status).toBe('awaiting_payment');
       expect(new URL(initial.checkoutUrl!).pathname).toBe(
-        mode === 'supplier' ? '/api/public/bus/sandbox/' : '/en/pay/checkout/',
+        mode === 'supplier' ? '/api/public/bus/sandbox/' : '/en/pay/l/1234567890abcdef/',
       );
       if (mode === 'konektag') {
-        expect(initial.checkoutUrl).toBe('https://checkout.example.invalid/en/pay/checkout/?token=fixture');
-        expect(checkout.createOrder.mock.calls[0][0]).toMatchObject({
-          environment: 'sandbox',
-          redirectUrls: {
-            successUrl: 'https://dev.konektag.eu/en/account/trips/?booking=' + initial.orderReference,
-          },
+        expect(checkout.terms).toHaveBeenCalledWith(site, site);
+        const request = checkout.create.mock.calls[0][0];
+        expect(request).toMatchObject({
+          site,
+          sandboxBooking: { orderId: initial.orderReference },
+          invoice: { amountMajor: '45000', currency: 'XAF' },
         });
-      }
+        expect(request).not.toHaveProperty('userId');
+        expect(JSON.stringify(request)).not.toContain(buyer.email);
+      } else expect(checkout.create).not.toHaveBeenCalled();
       const id = initial.orderReference;
       Object.assign(config, {
         route: { ...config.route, site: 'OTHER' },
@@ -140,16 +149,10 @@ for (const mode of ['supplier', 'konektag'] as const)
       p = open();
       expect(await start()).toEqual(initial);
       if (mode === 'konektag') {
+        order.status = 'EXPIRED';
         await p.deliverPending();
         expect(send).not.toHaveBeenCalled();
-        internal.pendingLinkPay = async (charge, key) =>
-          charge.id === id && key === order.id && order.state === 'pending'
-            ? { slug: 'test-link', expires: Date.parse(order.expiresAt) }
-            : null;
-        order.state = 'processing';
-        await p.deliverPending();
-        expect(send).not.toHaveBeenCalled();
-        order.state = 'pending';
+        order.status = 'ISSUED';
         now += 31000;
         send.mockResolvedValueOnce(false);
         await Promise.all([p.deliverPending(), p.deliverPending()]);
@@ -165,8 +168,7 @@ for (const mode of ['supplier', 'konektag'] as const)
         const mail = send.mock.calls[0][0];
         expect(mail).toEqual(send.mock.calls[1][0]);
         expect(mail).toMatchObject({ to: buyer.email, idempotencyKey: 'bus-payment-' + id });
-        expect(mail.html).toContain('href="https://checkout.example.invalid/en/pay/l/test-link/"');
-        expect(mail.html).not.toContain(initial.checkoutUrl);
+        expect(mail.html).toContain('href="' + initial.checkoutUrl + '"');
         expect(mail.html).not.toContain('/billets/');
         expect(mail.attachments).toBeUndefined();
       } else {
@@ -195,16 +197,22 @@ for (const mode of ['supplier', 'konektag'] as const)
         await expect(notify({ reference: 'TEST-other' })).rejects.toThrow();
       } else {
         await expect(notify()).rejects.toThrow('MISMATCH');
-        checkout.resolveBeneficiaryType.mockResolvedValueOnce('MERCHANT');
-        await expect(start()).rejects.toThrow('CHECKOUT_BENEFICIARY_MISMATCH');
-        expect(checkout.resolveBeneficiaryType).toHaveBeenCalledWith(expect.anything(), 'sandbox');
-        order.state = 'paid';
-        order.merchantTransactionId = 'another';
+        order.beneficiary_site = 'OTHER';
         await expect(start()).rejects.toThrow('MISMATCH');
-        order.merchantTransactionId = id;
-        order.totalAmount = 1;
+        order.beneficiary_site = site;
+        order.status = 'CONSUMED';
+        order.transaction_id = 'test-payment';
+        expect(await start()).toMatchObject({ status: 'awaiting_payment' });
+        order.operation = 'completed';
+        order.invoice = 'another';
         await expect(start()).rejects.toThrow('MISMATCH');
-        order.totalAmount = 45000;
+        order.invoice = id;
+        order.gross_minor = 1;
+        await expect(start()).rejects.toThrow('MISMATCH');
+        order.gross_minor = 45000;
+        order.paid_currency = 'EUR';
+        await expect(start()).rejects.toThrow('MISMATCH');
+        order.paid_currency = 'XAF';
         now += 610000;
       }
       expect(await start()).toMatchObject({ status: 'paid_pending_confirmation' });

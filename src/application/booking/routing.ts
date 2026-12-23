@@ -17,9 +17,6 @@ export async function bookingPolicy(
   if (network.site !== contract.site) throw Error('CONTRACT_SITE_MISMATCH');
   const route = network;
   const env = deps.env ?? process.env;
-  const site = konektagFrappeSite(route, env);
-  const prefix = 'MARKETPLACE_FRAPPE_' + site.key + '_';
-  const merchant = env[prefix + 'SANDBOX_MERCHANT'] || '';
-  if (mode === 'konektag' && !merchant) throw Error('NETWORK_BILLING_UNAVAILABLE');
-  return { mode, commercial, route, merchant, contract: { ...contract, providerCountry } };
+  konektagFrappeSite(route, env);
+  return { mode, commercial, route, contract: { ...contract, providerCountry } };
 }

@@ -8,7 +8,6 @@ export const policy = (): Policy => ({
     slug: 'konektag-cg',
     timezone: 'Africa/Brazzaville',
   },
-  merchant: 'sandbox',
   contract: { providerCountry: 'CG', site: 'CONGO', company: 'konektag congo' },
   commercial: 'suggested_price',
   mode: 'konektag',

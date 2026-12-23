@@ -11832,7 +11832,7 @@ paths:
         The carrier sets expiresAt at reservation time, no later than departure. Existing deadlines are fixed. Sandbox
         defaults are 10 min for Équateur Express and 15 min for Fleuve Voyages. The sandbox short test caps the duration
         at 5 s. Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server
-        session. No charge or real issuance.
+        session. Only the designated test wallet may spend Points K. Tickets are simulated.
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -12040,9 +12040,11 @@ paths:
       description: "One passenger per seat. The hold fixes the order, collection mode and amounts. Resume by orderReference
         under the original identity. Only the trusted simulator sends notification (raw JSON receipt with id, reference,
         amount, currency and timestamp in ms) and signature (HMAC-SHA256 hex over paid: followed by notification, five
-        minute tolerance). Konektag payments are read server-side. Browser redirects never prove payment. Only the
-        internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. No charge or
-        real issuance."
+        minute tolerance). Supplier mode redirects to the carrier without Link Pay. Konektag issues and emails one
+        network Link Pay URL without a payer session. Payment requires login and verified KYC in Link Pay. The API
+        reconciles the completed transaction server-side. Browser redirects never prove payment. Only the internal Web
+        Dev relay may access the sandbox. Caller identity is derived from the server session. Only the designated test
+        wallet may spend Points K. Tickets are simulated."
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -12374,8 +12376,8 @@ paths:
       tags:
         - bus
       description: Only the original owner may retry. The saved recipient and original idempotency key cannot be changed. Only
-        the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. No charge
-        or real issuance.
+        the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Only the
+        designated test wallet may spend Points K. Tickets are simulated.
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -12831,7 +12833,8 @@ paths:
         - bus
       description: Post the opaque token from the email fragment. An order reference alone grants no access. Signed-in
         purchases require the same account. Links expire 24 hours after arrival. Only the internal Web Dev relay may
-        access the sandbox. Caller identity is derived from the server session. No charge or real issuance.
+        access the sandbox. Caller identity is derived from the server session. Only the designated test wallet may
+        spend Points K. Tickets are simulated.
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -13030,7 +13033,8 @@ paths:
         - bus
       description: Orders grouped by arrival time. Partial indicates a missing carrier. The sandbox includes a clearly
         labelled historical example after confirmation. Only the internal Web Dev relay may access the sandbox. Caller
-        identity is derived from the server session. No charge or real issuance.
+        identity is derived from the server session. Only the designated test wallet may spend Points K. Tickets are
+        simulated.
       parameters:
         - name: X-Bus-Owner
           in: header
