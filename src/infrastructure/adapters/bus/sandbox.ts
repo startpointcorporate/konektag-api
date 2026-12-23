@@ -77,7 +77,9 @@ export class SandboxProvider implements BusProvider {
       const key = inventory(q, reference);
       const n = d.availableSeats - this.used(key);
       if (n < q.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
-      const expiry = Math.min(Date.parse(d.departureTime), this.now() + (short ? 5000 : 600000));
+      const now = this.now();
+      const expiry = this.timetable.holdDeadline(d, now, short);
+      if (expiry <= now) throw new BusFailure(410, 'HOLD_EXPIRED');
       const { unitPrice, ...info } = d;
       const { scenario, ...query } = q;
       const hold: BusHold = {
