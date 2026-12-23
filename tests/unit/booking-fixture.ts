@@ -9,9 +9,7 @@ export const policy = (): Policy => ({
     timezone: 'Africa/Brazzaville',
   },
   merchant: 'sandbox',
-  entity: 'test',
-  profile: 'test',
-  bps: 1000,
+  commercial: 'suggested_price',
   mode: 'konektag',
 });
 export const paid: Gateway = {

@@ -2,15 +2,15 @@
 
 Le relais vérifie le pair réseau Web Dev. L’API et Frappe ont chacun un environnement unique partagé volontairement. Utiliser des données de test dans Frappe et des destinataires de test. La sandbox fournisseur simule un transporteur sur le même domaine. Aucune API de transporteur réel n’est raccordée.
 
-Le mode konektag réutilise la création du checkout marchand de POST /api/pay/payments et son URL sur PUBLIC_SITE_URL. Le Web redirige vers checkoutUrl sans choisir le moyen de paiement. La page marchande gère le test sandbox. Les URL de retour pointent vers Mes voyages sur le Web Dev.
+Le mode konektag réutilise la création du checkout marchand de POST /api/pay/payments et son URL sur PUBLIC_SITE_URL. Le Web redirige vers checkoutUrl sans choisir le moyen de paiement. La disponibilité de cette page hébergée reste à vérifier. Cette intégration ne prouve aucun crédit Link Pay réseau. Les URL de retour pointent vers Mes voyages sur le Web Dev.
 
 ## Configuration
 
 - API et Web partagent BUS_SANDBOX_WEBHOOK_SECRET (secret aléatoire de 32 octets minimum). WEB_ORIGIN vaut https://dev.konektag.eu.
-- Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_BPS (commission en points de base), les paramètres du réseau ci-dessous. Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
+- Définir côté API BUS_SANDBOX_MODE (supplier ou konektag), BUS_SANDBOX_COMMERCIAL (commission, free_price ou suggested_price), les paramètres du réseau ci-dessous. Le taux est arrondi au XAF le plus proche. La configuration ne modifie aucune commande déjà créée.
 - Monter le même volume SQLite local /app/bus-sandbox dans les processus API et workers sur le même hôte. Lancer les deux commandes avec le runtime TypeScript du dépôt et BUS_SANDBOX_ENABLED=1. Exemple avec tsx installé dans le projet.
 - Le rôle booking reprend la destination enregistrée sur la commande. L’API utilise routeKonektagFlow et konektagFrappeSite comme les abonnements. Le profil fournit le pays du compte, l’invité indique sa résidence. Une règle de payment_country_mappings et MARKETPLACE_TRANSACTION_MERCHANTS déterminent le site. Aucun repli sur ERPNEXT_URL. Les anciennes commandes dépourvues de route nécessitent un rapprochement avant envoi.
-- Pour chaque clé de site, le préfixe MARKETPLACE_FRAPPE_<SITE>_ fournit URL, API_KEY, API_SECRET, INTEGRATION_SECRET, LEGAL_ENTITY, REGULATORY_PROFILE et SANDBOX_MERCHANT (profil de paiement de test du réseau). Aucun secret dans la commande. Vérifier la disponibilité de receive_event sur les sites concernés. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
+- Pour chaque clé de site, le préfixe MARKETPLACE_FRAPPE_<SITE>_ fournit URL, API_KEY, API_SECRET, LEGAL_ENTITY, REGULATORY_PROFILE et SANDBOX_MERCHANT (profil de paiement de test du réseau). Aucun secret dans la commande. La projection de test utilise les documents ERPNext natifs. BUS_SANDBOX_FRAPPE_WRITES=1 active les écritures après contrôle de BUS_SANDBOX_COMPANY. Le rôle confirmation utilise le service Resend existant. Configurer RESEND_API_KEY et RESEND_FROM uniquement avec les paramètres de test. Restreindre les essais aux boîtes autorisées. BUS_SANDBOX_DELAY_MS permet de retarder l’émission dans les processus de réservation.
 
 ```sh
 node --import tsx src/infrastructure/scripts/booking-worker.ts booking
@@ -25,13 +25,13 @@ Le transporteur doit utiliser l’identifiant de commande comme clé d’émissi
 
 ## Rapprochement de test
 
-La vente porte Gross, Commission, Collector, PaymentReference, Direction et Outstanding. La commission est à recevoir en mode supplier. En mode konektag, le net est à reverser. Le lot de règlement porte le sens et l’identifiant de commande. Les étapes PREPARED, APPROVED et SETTLED sont enregistrées ensemble sur justificatif de simulation. Chaque événement conserve son UUID en cas de réémission.
+Le registre conserve chaque brut fournisseur à l’émission, le prix client, la devise et les références. Exécuter le [skill de clôture](../.agents/skills/supplier-close/SKILL.md) sur le volume partagé. Les pièces de test sont une facture brouillon ou une Note privée. Une Note de simulation consigne le justificatif du règlement ou du reversement. Elle ne comptabilise aucun mouvement bancaire.
 
-Après un règlement simulé vérifié, passer BUS_TEST_SETTLEMENT au rôle settle en JSON avec receipt (id interne sans préfixe, amount dû, currency, reference unique commençant par TEST-), actor et evidence. Ce rôle constate une simulation et ne déclenche aucun virement. Le worker booking transmet le journal à Frappe. Vérifier la projection dans Frappe en plus de la réception HTTP.
+## Décisions en attente
 
-```sh
-node --import tsx src/infrastructure/scripts/booking-worker.ts settle
-```
+Le circuit des abonnements appelle networkLinkService.create pour le bénéficiaire du site. Dans src/application/link-pay/network-link-service.ts, pay exige un utilisateur, un KYC validé et un solde de Points K à réserver puis consommer. Aucun mode invité sans débit ni origine bus dédiée vérifiés. Il faut définir le paiement invité sandbox, la corrélation originKey avec la commande et vérifier le bénéficiaire crédité avant branchement. Le KYC personnel ne couvre pas ce cas.
+
+Le routeur des abonnements peut sélectionner EUROPE pour une résidence FR. Une vente XAF sur un contrat congolais reste en attente de décision sur le site comptable. Le worker isole ces projections et la clôture refuse ces lignes. Aucun repli automatique sur CONGO.
 
 ## Recette restant à exécuter sur Dev
 

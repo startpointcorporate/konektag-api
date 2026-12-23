@@ -1,3 +1,4 @@
+import { initSales, recordSale, type Commercial, type PurchasePrice } from './sales.ts';
 import type { KonektagSiteRoute } from '../shared/konektag-site.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -6,10 +7,8 @@ import type { FrappeProjectionEvent } from '../../infrastructure/adapters/frappe
 export type Policy = {
   route: KonektagSiteRoute;
   mode: 'supplier' | 'konektag';
-  bps: number;
+  commercial: Commercial;
   merchant: string;
-  entity: string;
-  profile: string;
 };
 export type Charge = Policy & {
   id: string;
@@ -37,7 +36,7 @@ export interface Product<Q, O, H, I, D, T, Results> {
   available(o: O): boolean;
   hold(q: Q, o: O): Promise<H>;
   issue(c: Charge, input: I): Promise<D | null>;
-  save(c: Charge, input: I, documents: D): void;
+  save(c: Charge, input: I, documents: D): PurchasePrice;
   folder(id: string): D;
   history(owner: string): Promise<T>;
 }
@@ -59,6 +58,7 @@ export class Engine<Q, O, H, I, D, T, Results> {
     private gateways: Record<Policy['mode'], Gateway>,
     private now: () => number,
   ) {
+    initSales(db);
     db.exec(`CREATE TABLE IF NOT EXISTS purchases(
  id TEXT PRIMARY KEY,provider TEXT,hold TEXT,owner TEXT,charge TEXT,input TEXT,
  session TEXT,receipt TEXT,paid INTEGER,done INTEGER,settlement TEXT,
@@ -100,12 +100,8 @@ export class Engine<Q, O, H, I, D, T, Results> {
       if (
         !Number.isSafeInteger(c.amount * 10000) ||
         c.amount <= 0 ||
-        !Number.isInteger(c.bps) ||
-        c.bps <= 0 ||
-        c.bps >= 10000 ||
-        !c.merchant ||
-        !c.entity ||
-        !c.profile ||
+        !['commission', 'free_price', 'suggested_price'].includes(c.commercial) ||
+        (c.mode === 'konektag' && !c.merchant) ||
         !['supplier', 'konektag'].includes(c.mode)
       )
         throw Error('CONFIG');
@@ -189,16 +185,17 @@ export class Engine<Q, O, H, I, D, T, Results> {
     atomic(this.db, () => {
       const latest = this.load(id).row;
       if (latest.done) return;
-      this.product.save(c, input, docs);
-      const { commission, due, direction } = balance(c);
+      const price = this.product.save(c, input, docs);
+      const sale = recordSale(this.db, c, price, String(latest.receipt), this.now());
       this.project(c, 'MERCHANT_SALE_CREATED', c.amount, {
         MerchantSaleId: id,
         Collector: c.mode,
+        Commercial: c.commercial,
+        Provider: c.provider,
+        SupplierReference: sale.supplierReference,
         PaymentReference: latest.receipt,
         Gross: c.amount,
-        Commission: commission,
-        Direction: direction,
-        Outstanding: due,
+        Lines: sale.lines,
         Environment: 'sandbox',
       });
       this.db.prepare('UPDATE purchases SET done=1,input=NULL WHERE id=?').run(id);
@@ -218,60 +215,32 @@ export class Engine<Q, O, H, I, D, T, Results> {
         Currency: c.currency,
         ValueDate: occurred_at.slice(0, 10),
         SourceReference: c.id,
-        MerchantId: c.merchant,
-        LegalEntity: c.entity,
-        RegulatoryProfileId: c.profile,
+        NetworkSite: c.route.site,
         ...fields,
       },
     };
     this.db.prepare('INSERT INTO projections(event) VALUES(?)').run(JSON.stringify(event));
   }
-  settle(r: Receipt, actor: string, evidence: string) {
-    atomic(this.db, () => {
-      const { row, c } = this.load(r.id);
-      const { due, direction } = balance(c);
-      this.check(c, r, due);
-      if (!row.done || !actor || !evidence || !due || !r.reference.startsWith('TEST-'))
-        throw Error('INVALID_SETTLEMENT');
-      if (row.settlement) {
-        if (row.settlement !== r.reference) throw Error('CONFLICT');
-        return;
-      }
-      const batch = { MerchantSettlementBatchId: direction + '-' + c.id, ActorId: actor };
-      for (const step of ['PREPARED', 'APPROVED', 'SETTLED'])
-        this.project(
-          c,
-          'MERCHANT_SETTLEMENT_' + step,
-          due,
-          step === 'SETTLED'
-            ? {
-                ...batch,
-                PaymentRailReference: r.reference,
-                SettlementEvidence: evidence,
-                ReconciliationResult: 'Matched',
-              }
-            : batch,
-        );
-      this.db.prepare('UPDATE purchases SET settlement=? WHERE id=?').run(r.reference, c.id);
-    });
-  }
   async flush(dispatch: (e: FrappeProjectionEvent, route: KonektagSiteRoute) => Promise<void>) {
+    const deferred = new Set<string>();
     for (const row of this.db
       .prepare('SELECT * FROM projections WHERE sent=0 ORDER BY seq LIMIT 100')
       .all()) {
       const event: FrappeProjectionEvent = JSON.parse(String(row.event));
       const { c } = this.load(event.operation_id);
       if (!c.route?.site) throw Error('NETWORK_ROUTE_MISSING');
-      await dispatch(event, c.route);
+      if (deferred.has(event.operation_id)) continue;
+      try {
+        await dispatch(event, c.route);
+      } catch (error) {
+        if (error instanceof Error && error.message === 'SALE_ROUTE_REVIEW') {
+          deferred.add(event.operation_id);
+          this.db.prepare('UPDATE projections SET sent=-1 WHERE seq=?').run(row.seq);
+          continue;
+        }
+        throw error;
+      }
       this.db.prepare('UPDATE projections SET sent=1 WHERE seq=?').run(row.seq);
     }
   }
-}
-export function balance(c: Charge) {
-  const commission = Math.round((c.amount * c.bps) / 10000);
-  return {
-    commission,
-    due: c.mode === 'supplier' ? commission : c.amount - commission,
-    direction: c.mode === 'supplier' ? 'commission_receivable' : 'net_payable',
-  };
 }

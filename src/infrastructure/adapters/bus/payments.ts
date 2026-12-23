@@ -1,3 +1,4 @@
+import { openSandboxCheckout } from './carrier.ts';
 import { bookingPolicy } from '../../../application/booking/routing.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Gateway, Policy, Receipt } from '../../../application/booking/engine.ts';
@@ -6,7 +7,7 @@ export function policy(residence: string) {
   return bookingPolicy(
     residence,
     process.env.BUS_SANDBOX_MODE as Policy['mode'],
-    Number(process.env.BUS_SANDBOX_BPS),
+    process.env.BUS_SANDBOX_COMMERCIAL as Policy['commercial'],
   );
 }
 function signature(value: string) {
@@ -29,19 +30,7 @@ export function verified(body: string, sig: string): Receipt {
 }
 export const supplier: Gateway = {
   async open(c) {
-    const data = Buffer.from(
-      JSON.stringify({
-        id: c.id,
-        amount: c.amount,
-        currency: c.currency,
-        expires: c.expires,
-        language: c.language,
-      }),
-    ).toString('base64url');
-    return {
-      key: c.id,
-      url: dev + '/api/public/bus/sandbox/?session=' + data + '.' + signature('checkout:' + data),
-    };
+    return openSandboxCheckout(c, signature);
   },
   async read() {
     throw Error('WEBHOOK_REQUIRED');

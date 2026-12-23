@@ -54,10 +54,10 @@ for (const mode of ['supplier', 'konektag'] as const)
         rows: args?.[0] === residence ? [{ payment_country: country }] : [],
       }),
     };
-    await expect(bookingPolicy('LB', mode, 1000, { database })).rejects.toMatchObject({
+    await expect(bookingPolicy('LB', mode, 'commission', { database })).rejects.toMatchObject({
       code: 'COUNTRY_RULE_NOT_FOUND',
     });
-    const config = await bookingPolicy(residence, mode, 1000, { database });
+    const config = await bookingPolicy(residence, mode, 'commission', { database });
     expect(config.route.site).toBe(site);
 
     const open = () =>
@@ -112,7 +112,7 @@ for (const mode of ['supplier', 'konektag'] as const)
       Object.assign(config, {
         route: { ...config.route, site: 'OTHER' },
         mode: mode === 'supplier' ? 'konektag' : 'supplier',
-        bps: 2000,
+        commercial: 'free_price',
       });
       p.close();
       p = open();
@@ -159,12 +159,6 @@ for (const mode of ['supplier', 'konektag'] as const)
       const folder = await p.tickets(mode === 'supplier' ? 'other' : owner, token);
       expect(folder.tickets.map((t) => t.passenger)).toEqual(names);
       expect((await p.trips(owner)).upcoming[0].tickets).toEqual(folder.tickets);
-      const due = mode === 'supplier' ? 4500 : 40500;
-      const settle = (amount: number) =>
-        p.engine.settle({ ...receipt, reference: 'TEST-settlement', amount }, 'test-actor', 'test-proof');
-      expect(() => settle(due + 1)).toThrow();
-      settle(due);
-      settle(due);
       let unacknowledged = '';
       await expect(
         p.engine.flush(async (event) => {
@@ -177,7 +171,7 @@ for (const mode of ['supplier', 'konektag'] as const)
         expect(target.hostname).toBe(site.toLowerCase() + '.invalid');
         expect(new Headers(init.headers).get('X-Konektag-Integration-Secret')).toBe('secret-' + site);
         const event = JSON.parse(String(init.body));
-        expect(event.payload.LegalEntity).toBe('entity-' + site);
+        expect(event.payload.NetworkSite).toBe(site);
         events.push(event);
         return Response.json({ message: { event_id: event.event_id, status: 'Received' } });
       });
@@ -185,15 +179,14 @@ for (const mode of ['supplier', 'konektag'] as const)
       const flush = () => p.engine.flush(dispatchRoutedProjection);
       await flush();
       await flush();
-      expect(events).toHaveLength(4);
+      expect(events).toHaveLength(1);
       expect(events[0].event_id).toBe(unacknowledged);
       expect(events[0].payload).toMatchObject({
         Gross: 45000,
-        Commission: 4500,
-        Outstanding: due,
-        Direction: mode === 'supplier' ? 'commission_receivable' : 'net_payable',
+        Commercial: 'commission',
+        Collector: mode,
+        Lines: Array.from({ length: 3 }, () => ({ gross: 12000, paid: 15000 })),
       });
-      expect(events[3].payload).toMatchObject({ Amount: due, PaymentRailReference: 'TEST-settlement' });
       p.close();
       p = open();
       now = Date.parse(folder.departure.arrivalTime) + 1;

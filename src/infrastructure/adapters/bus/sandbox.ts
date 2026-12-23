@@ -1,17 +1,9 @@
 import { sandboxDocument, type CarrierDocument } from './dossier.ts';
-import { randomBytes } from 'node:crypto';
-type IssuedOrder = BusOrder & { carrierResult?: { travelCode: string; document?: CarrierDocument } };
-// Simulated response from the carrier confirmation API. Only the winning
-// transaction persists its returned travel code and issued ticket references.
-function issueSandboxTickets(names: string[]) {
-  return {
-    travelCode: 'VOY-' + randomBytes(16).toString('hex').toUpperCase(),
-    tickets: names.map((passenger) => ({ reference: ref('T'), passenger })),
-  };
-}
+import { buySandbox, type Buy, type CarrierPurchase } from './carrier.ts';
+type IssuedOrder = BusOrder & { carrierResult?: CarrierPurchase & { document?: CarrierDocument } };
 import { Engine, type Charge, type Gateway, type Policy } from '../../../application/booking/engine.ts';
 import { supplier, konektag, verified, policy } from './payments.ts';
-import { dispatchRoutedProjection } from '../frappe-integration-client.ts';
+import { recordFrappeSale } from '../../../application/booking/close.ts';
 type Input = { names: string[]; buyer: Buyer };
 type Selection = { owner: string; q: BusSearchRequest; short: boolean };
 type Offer = import('../../../application/bus/contracts.ts').BusProviderDeparture;
@@ -59,6 +51,7 @@ export class SandboxProvider implements BusProvider {
       this.now() >=
       Number(this.db.prepare('SELECT paid FROM purchases WHERE id=?').get(c.id)!.paid) +
         Number(process.env.BUS_SANDBOX_DELAY_MS || 0),
+    private buy: Buy = buySandbox,
   ) {
     this.db = new DatabaseSync(file);
     this.db.exec(`
@@ -97,20 +90,30 @@ export class SandboxProvider implements BusProvider {
           ).departures.find((d) => d.reference === booked.departure.reference);
           if (!original || this.used(String(inventoryRow.departure)) > original.availableSeats) return null;
 
-          const { travelCode, tickets } = issueSandboxTickets(names);
+          const purchase = await this.buy(c, booked);
+          if (purchase.price.lines.length !== names.length) throw Error('INCOMPLETE_PURCHASE');
+          const tickets = purchase.price.lines.map((l, i) => ({
+            passenger: names[i],
+            reference: l.reference,
+          }));
           return {
             ...booked,
             orderReference: c.id,
             confirmedAt: iso(this.now()),
             tickets,
-            carrierResult: { travelCode, document: sandboxDocument() },
+            carrierResult: { ...purchase, document: sandboxDocument() },
           };
         },
         save: (c, { buyer }, { carrierResult, ...docs }) => {
           this.db
             .prepare('UPDATE bookings SET confirmed=?,purge=? WHERE reference=?')
             .run(JSON.stringify(docs), Date.parse(docs.departure.arrivalTime) + 30 * 86400000, c.hold);
-          this.mail.enqueue(docs, buyer, carrierResult);
+          if (!carrierResult) throw Error('MISSING_ISSUANCE');
+          this.mail.enqueue(docs, buyer, {
+            travelCode: carrierResult.travelCode,
+            document: carrierResult.document,
+          });
+          return carrierResult.price;
         },
         folder: (id) => {
           const row = this.db
@@ -247,7 +250,7 @@ export class SandboxProvider implements BusProvider {
           if (error.message !== 'EXPIRED') console.warn('Booking retry deferred');
         });
     }
-    await this.engine.flush(dispatchRoutedProjection);
+    if (process.env.BUS_SANDBOX_FRAPPE_WRITES === '1') await this.engine.flush(recordFrappeSale);
   }
   async confirm(owner: string, hold: string, names: string[], buyer?: Buyer) {
     if (!buyer) throw new BusFailure(400, 'INVALID_EMAIL');
