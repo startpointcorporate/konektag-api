@@ -12325,6 +12325,11 @@ paths:
                     holdReference:
                       type: string
                       minLength: 1
+                    checkoutRequired:
+                      type: boolean
+                      const: true
+                      description: Sent by the Web relay to prevent immediate issuance on legacy servers. Payment verification is always
+                        required.
                     email:
                       type: string
                       format: email

@@ -41,6 +41,8 @@ export function journey(
           await provider.webhook(data.notification, data.signature);
           return json({ accepted: true });
         }
+        if ('checkoutRequired' in data && data.checkoutRequired !== true)
+          throw new BusFailure(400, 'INVALID_REQUEST');
         const account = ctx.request.headers.get('x-bus-account') === '1';
         const email = typeof data.email === 'string' ? data.email.trim() : '';
         if (email.length > 254 || !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(email))
@@ -55,7 +57,7 @@ export function journey(
             (n) => typeof n !== 'string' || n.trim().length < 2 || n.length > 80 || /[\x00-\x1F]/.test(n),
           ) ||
           Object.keys(data).some(
-            (k) => !['holdReference', 'passengers', 'email'].includes(k),
+            (k) => !['holdReference', 'passengers', 'email', 'checkoutRequired'].includes(k),
           )
         )
           throw new BusFailure(400, 'INVALID_PASSENGERS');

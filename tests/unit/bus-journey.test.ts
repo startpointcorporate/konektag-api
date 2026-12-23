@@ -142,7 +142,8 @@ describe('sandbox journeys', () => {
     expect(h.status).toBe(201);
     const hold = (await h.json()) as any;
     const data = { holdReference: hold.holdReference, passengers: names, email: 'guest@example.invalid' };
-    const order = (await (await call('orders', data)).json()) as any;
+    expect((await call('orders', { ...data, checkoutRequired: false })).status).toBe(400);
+    const order = (await (await call('orders', { ...data, checkoutRequired: true })).json()) as any;
     expect(order.tickets).toHaveLength(3);
     expect(order.departure.totalPrice).toBe(45000);
     expect(await (await call('orders', data)).json()).toEqual(order);
