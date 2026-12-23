@@ -1,5 +1,5 @@
 import { bookingPolicy } from '../../src/application/booking/routing.ts';
-import { dispatchRoutedProjection } from '../../src/infrastructure/adapters/frappe-integration-client.ts';
+import { recordFrappeSale } from '../../src/application/booking/close.ts';
 import { it, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -167,18 +167,36 @@ for (const mode of ['supplier', 'konektag'] as const)
         }),
       ).rejects.toThrow('offline');
       const events: FrappeProjectionEvent[] = [];
+      vi.stubEnv('BUS_SANDBOX_COMPANY', 'konektag congo');
+      const notes: any[] = [];
       const post = vi.fn(async (target: URL, init: RequestInit) => {
-        expect(target.hostname).toBe(site.toLowerCase() + '.invalid');
-        expect(new Headers(init.headers).get('X-Konektag-Integration-Secret')).toBe('secret-' + site);
-        const event = JSON.parse(String(init.body));
-        expect(event.payload.NetworkSite).toBe(site);
-        events.push(event);
-        return Response.json({ message: { event_id: event.event_id, status: 'Received' } });
+        expect(target.hostname).toBe('congo.invalid');
+        expect(new Headers(init.headers).get('Authorization')).toBe('token fixture:fixture');
+        if (target.pathname.endsWith('/Company'))
+          return Response.json({
+            data: [{ name: 'konektag congo', country: 'Congo', default_currency: 'XAF' }],
+          });
+        if (target.pathname.endsWith('/Note/TEST-1')) return Response.json({ data: notes[0] });
+        expect(target.pathname).toBe('/api/resource/Note');
+        if (init.method === 'GET') return Response.json({ data: notes });
+        const note = JSON.parse(String(init.body));
+        expect(note.public).toBe(0);
+        notes.push({ ...note, name: 'TEST-1' });
+        return Response.json({ data: notes[0] });
       });
       vi.stubGlobal('fetch', post);
-      const flush = () => p.engine.flush(dispatchRoutedProjection);
+      const flush = () =>
+        p.engine.flush(async (event, route) => {
+          events.push(event);
+          await recordFrappeSale(event, route);
+          await recordFrappeSale(event, route);
+        });
       await flush();
       await flush();
+      if (site === 'CONGO') {
+        expect(notes).toHaveLength(1);
+        expect(notes[0].content).toContain(unacknowledged);
+      } else expect(post).not.toHaveBeenCalled();
       expect(events).toHaveLength(1);
       expect(events[0].event_id).toBe(unacknowledged);
       expect(events[0].payload).toMatchObject({
