@@ -351,6 +351,9 @@ it('issues a bus link without a payer and reconciles only after authenticated Li
   expect(await denied.json()).toMatchObject({ error: 'USER_KYC_REQUIRED' });
   expect(await konektag.read(charge, session.key)).toBeNull();
   const payer = await user('bus-' + key().slice(0, 6), 100000);
+  const payFromDev = (slug: string) => pay({ locals: { user: payer }, request: new Request('http://x/api/pay/pay-link',
+    { method: 'POST', body: JSON.stringify({ sandbox_booking_slug: slug }) }) } as any);
+  expect((await payFromDev(key().slice(0, 16))).status).toBe(403);
   const previous = [process.env.BUS_SANDBOX_TEST_PAYER_ID, process.env.BUS_SANDBOX_ENABLED];
   try {
     process.env.BUS_SANDBOX_ENABLED = '1';
@@ -358,7 +361,7 @@ it('issues a bus link without a payer and reconciles only after authenticated Li
     expect((await payAs(payer, session.key)).status).toBe(403);
     expect(await konektag.read(charge, session.key)).toBeNull();
     process.env.BUS_SANDBOX_TEST_PAYER_ID = payer.id;
-    const paid = await payAs(payer, session.key);
+    const paid = await payFromDev(session.key);
     expect(paid.status).toBe(201);
     expect((await payAs(payer, session.key)).status).toBe(201);
     expect(await konektag.pendingLinkPay!(charge, session.key)).toBeNull();
