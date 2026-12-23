@@ -11829,8 +11829,10 @@ paths:
       tags:
         - bus
       description: Select an opaque search reference. The provider rechecks available seats and calculates the group total.
-        Default sandbox duration 10 min, short duration 5 s. Only the internal Web Dev relay may access the sandbox.
-        Caller identity is derived from the server session. No charge or real issuance.
+        The carrier sets expiresAt at reservation time, no later than departure. Existing deadlines are fixed. Sandbox
+        defaults are 10 min for Équateur Express and 15 min for Fleuve Voyages. The sandbox short test caps the duration
+        at 5 s. Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server
+        session. No charge or real issuance.
       parameters:
         - name: X-Bus-Owner
           in: header

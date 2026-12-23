@@ -61,8 +61,26 @@ function fixtures(request: BusSearchRequest): BusProviderDeparture[] {
   ];
 }
 
+// The simulated carrier sets its deadline at reservation time. The Web only
+// receives the resulting expiresAt, as it would from a partner's hold API.
+const holdPolicies = new Map([
+  ['EQ', { seconds: 600, setting: 'BUS_SANDBOX_EQ_HOLD_SECONDS' }],
+  ['FL', { seconds: 900, setting: 'BUS_SANDBOX_FL_HOLD_SECONDS' }],
+]);
+
 export class DemoBusSearchProvider implements BusSearchProvider {
   readonly id = 'demo';
+
+  holdDeadline(departure: BusProviderDeparture, now: number, short: boolean): number {
+    const policy = holdPolicies.get(departure.reference.split('-')[1]);
+    if (!policy) throw new BusSearchUnavailableError('Missing carrier hold policy');
+    const raw = process.env[policy.setting] ?? String(policy.seconds);
+    const seconds = Number(raw);
+    if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(seconds * 1000))
+      throw new BusSearchUnavailableError('Invalid carrier hold duration');
+    const duration = short ? Math.min(seconds, 5) : seconds;
+    return Math.min(Date.parse(departure.departureTime), now + duration * 1000);
+  }
 
   async search(request: BusSearchRequest): Promise<BusProviderResult> {
     if (request.scenario === 'unavailable') throw new BusSearchUnavailableError('Demo bus provider unavailable');
