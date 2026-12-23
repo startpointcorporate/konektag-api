@@ -78,6 +78,10 @@ export class SandboxProvider implements BusProvider {
         seats INTEGER NOT NULL, expiry INTEGER NOT NULL, hold TEXT NOT NULL,
         confirmed TEXT, purge INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS bus_resume_links (
+        owner TEXT NOT NULL, purchase TEXT NOT NULL, expiry INTEGER NOT NULL,
+        PRIMARY KEY(owner, purchase)
+      );
       CREATE INDEX IF NOT EXISTS by_owner ON bookings(owner);
       CREATE INDEX IF NOT EXISTS by_departure ON bookings(departure);`);
     this.paymentMail = new PaymentMail(this.db, this.now, gateways.konektag, send);
@@ -248,6 +252,7 @@ export class SandboxProvider implements BusProvider {
     await this.engine.webhook(verified(body, sig));
   }
   async process() {
+    this.db.prepare('DELETE FROM bus_resume_links WHERE expiry<=?').run(this.now());
     this.db
       .prepare('DELETE FROM bus_documents WHERE hold IN (SELECT hold FROM bus_mail WHERE expires<=?)')
       .run(this.now());
@@ -295,12 +300,48 @@ export class SandboxProvider implements BusProvider {
   async retry(owner: string, hold: string) {
     return this.mail.deliver(owner, hold, this.id, true);
   }
+  // Opening a guest link while signed in is a temporary bookmark, never proof of payment.
+  rememberPayment(owner: string, slug: string) {
+    this.db.prepare(`INSERT OR IGNORE INTO bus_resume_links(owner,purchase,expiry)
+      SELECT ?,p.id,b.expiry FROM purchases p JOIN bookings b ON b.reference=p.hold
+      WHERE p.provider=? AND b.expiry>? AND p.receipt IS NULL AND p.done IS NULL
+        AND json_extract(p.input,'$.buyer.account')=0 AND json_extract(p.charge,'$.mode')='konektag'
+        AND json_extract(p.session,'$.key')=?`).run(owner, this.id, this.now(), slug);
+  }
   async trips(owner: string, account = false) {
     return this.engine.history(owner, account);
   }
   private async list(owner: string, account = false) {
     const paid = account ? await paidGuestBookings(owner) : [];
-    const result: BusTrips = { upcoming: [], history: [] };
+    const result: BusTrips = { pending: [], upcoming: [], history: [] };
+    const now = this.now();
+    const receipts = new Map(paid.map(item => [item.booking, item.receipt]));
+    for (const row of this.db.prepare(`
+      SELECT b.hold,b.owner,p.id,p.session,p.receipt,b.expiry FROM bookings b
+      LEFT JOIN purchases p ON p.hold=b.reference AND p.provider=?
+      LEFT JOIN bus_resume_links r ON r.purchase=p.id AND r.owner=? AND r.expiry>?
+      WHERE b.confirmed IS NULL AND p.done IS NULL AND b.purge>?
+        AND (b.owner=? OR (?=1 AND r.purchase IS NOT NULL AND p.receipt IS NULL)
+          OR (p.id IN (SELECT json_extract(value,'$.booking') FROM json_each(?))
+            AND json_extract(p.input,'$.buyer.account')=0))
+      `).all(this.id, owner, now, now, owner, Number(account), JSON.stringify(paid))) {
+      const own = row.owner === owner;
+      const receipt = receipts.get(String(row.id));
+      if (!own && row.receipt && receipt !== row.receipt) continue;
+      const paidAlready = Boolean(row.receipt || receipt);
+      if (!paidAlready && Number(row.expiry) <= now) continue;
+      const { query, departure, expiresAt, holdReference } = JSON.parse(String(row.hold)) as BusHold;
+      const trip = { query, departure, expiresAt };
+      if (!row.id) {
+        result.pending.push({ ...trip, status: 'awaiting_passengers', holdReference, contactRequired: !account });
+      } else if (paidAlready) {
+        result.pending.push({ ...trip, status: 'paid_pending_confirmation' });
+      } else {
+        const session = row.session ? JSON.parse(String(row.session)) : undefined;
+        result.pending.push({ ...trip, status: 'awaiting_payment',
+          ...(own && { orderReference: String(row.id) }), ...(session && { checkoutUrl: session.url }) });
+      }
+    }
     for (const row of this.db
       .prepare(
         `WITH linked AS (

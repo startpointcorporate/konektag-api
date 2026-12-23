@@ -65,7 +65,15 @@ export interface BusOrder extends BusHold {
   confirmedAt: string;
   tickets: Array<{ reference: string; passenger: string }>;
 }
+export type BusPendingTrip = Pick<BusHold, 'query' | 'departure' | 'expiresAt'> & {
+  status: 'awaiting_passengers' | 'awaiting_payment' | 'paid_pending_confirmation';
+  holdReference?: string;
+  orderReference?: string;
+  checkoutUrl?: string;
+  contactRequired?: boolean;
+};
 export interface BusTrips {
+  pending: BusPendingTrip[];
   upcoming: BusOrder[];
   history: BusOrder[];
 }
@@ -84,6 +92,7 @@ export interface BusProvider extends BusSearchProvider {
   confirm(owner: string, hold: string, passengers: string[], buyer?: Buyer): Promise<BusOrder>;
   tickets(owner: string, token: string): Promise<BusOrder>;
   retry(owner: string, hold: string): Promise<Delivery>;
+  rememberPayment?(owner: string, slug: string): void;
   trips(owner: string, account?: boolean): Promise<BusTrips>;
 }
 export class BusFailure extends Error {

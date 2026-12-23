@@ -143,6 +143,17 @@ for (const mode of ['supplier', 'konektag'] as const)
         expect(JSON.stringify(request)).not.toContain(buyer.email);
       } else expect(checkout.create).not.toHaveBeenCalled();
       const id = initial.orderReference;
+      checkout.paid.mockResolvedValue([]);
+      const active = (await p.trips(owner)).pending;
+      expect(active).toMatchObject([{status:'awaiting_payment',checkoutUrl:initial.checkoutUrl}]);
+      expect(JSON.stringify(active)).not.toContain('Alice');
+      expect(JSON.stringify(active)).not.toContain(buyer.email);
+      if (mode === 'konektag') {
+        p.rememberPayment('viewer', '1234567890abcdef');
+        p.rememberPayment('viewer', '1234567890abcdef');
+        expect((await p.trips('viewer')).pending).toEqual([]);
+        expect((await p.trips('other', true)).pending).toEqual([]);
+      }
       Object.assign(config, {
         route: { ...config.route, site: 'OTHER' },
         mode: mode === 'supplier' ? 'konektag' : 'supplier',
@@ -151,6 +162,13 @@ for (const mode of ['supplier', 'konektag'] as const)
       p.close();
       p = open();
       expect(await start()).toEqual(initial);
+      if (mode === 'konektag') {
+        const viewed = (await p.trips('viewer', true)).pending;
+        expect(viewed).toMatchObject([{status:'awaiting_payment',checkoutUrl:initial.checkoutUrl}]);
+        expect(viewed[0]).not.toHaveProperty('orderReference');
+        expect(viewed[0]).not.toHaveProperty('holdReference');
+      }
+
       if (mode === 'konektag') {
         order.status = 'EXPIRED';
         await p.deliverPending();
@@ -224,6 +242,9 @@ for (const mode of ['supplier', 'konektag'] as const)
         now += 610000;
       }
       expect(await start()).toMatchObject({ status: 'paid_pending_confirmation' });
+      expect((await p.trips(owner)).pending).toMatchObject([{status:'paid_pending_confirmation'}]);
+      expect((await p.trips(owner)).pending[0]).not.toHaveProperty('checkoutUrl');
+      expect((await p.trips('viewer', true)).pending).toEqual([]);
       await p.deliverPending();
       expect(send).not.toHaveBeenCalled();
       now += 700000;
@@ -237,6 +258,7 @@ for (const mode of ['supplier', 'konektag'] as const)
       if (mode === 'supplier') await expect(p.tickets('other', token)).rejects.toMatchObject({ status: 403 });
       const folder = await p.tickets(mode === 'konektag' ? 'other' : owner, token);
       expect(folder.tickets.map((t) => t.passenger)).toEqual(names);
+      expect((await p.trips(owner)).pending).toEqual([]);
       expect((await p.trips(owner)).upcoming[0].tickets).toEqual(folder.tickets);
       const payer = 'b'.repeat(64);
       const proof = { booking: id, receipt: mode === 'konektag' ? 'test-payment' : receipt.reference };

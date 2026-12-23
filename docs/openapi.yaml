@@ -12324,6 +12324,16 @@ paths:
               oneOf:
                 - type: object
                   properties:
+                    resumeLink:
+                      type: string
+                      pattern: ^[a-f0-9]{16}$
+                      description: Authenticated Dev relay only. Save a temporary guest checkout shortcut. This never grants ticket access or
+                        proves payment.
+                  required:
+                    - resumeLink
+                  additionalProperties: false
+                - type: object
+                  properties:
                     holdReference:
                       type: string
                       minLength: 1
@@ -13031,11 +13041,13 @@ paths:
       summary: List my trips
       tags:
         - bus
-      description: Orders grouped by arrival time. A signed-in Link Pay payer also sees confirmed guest bookings linked to
-        their completed payment by sale ID and transaction ID, independently of the notification address. Guest ticket
-        links remain usable. Partial indicates a missing carrier. The sandbox includes a clearly labelled historical
-        example after confirmation. Only the internal Web Dev relay may access the sandbox. Caller identity is derived
-        from the server session. Link Pay debits the shared Points K balance on confirmation. Tickets are simulated.
+      description: Pending includes live holds, unpaid checkouts and paid orders awaiting confirmation, without names or
+        tickets. Closed orders grouped by arrival time. A signed-in Link Pay payer also sees confirmed guest bookings
+        linked to their completed payment by sale ID and transaction ID, independently of the notification address.
+        Guest ticket links remain usable. Partial indicates a missing carrier. The sandbox includes a clearly labelled
+        historical example after confirmation. Only the internal Web Dev relay may access the sandbox. Caller identity
+        is derived from the server session. Link Pay debits the shared Points K balance on confirmation. Tickets are
+        simulated.
       parameters:
         - name: X-Bus-Owner
           in: header
@@ -13044,6 +13056,13 @@ paths:
           schema:
             type: string
             pattern: ^[a-f0-9]{64}$
+        - name: X-Bus-Account
+          in: header
+          required: false
+          schema:
+            type: string
+            enum:
+              - "1"
       responses:
         "200":
           description: List my trips
@@ -13052,6 +13071,99 @@ paths:
               schema:
                 type: object
                 properties:
+                  pending:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        holdReference:
+                          type: string
+                          minLength: 1
+                        expiresAt:
+                          type: string
+                          format: date-time
+                        query:
+                          type: object
+                          required:
+                            - origin
+                            - destination
+                            - date
+                            - travelers
+                          properties:
+                            origin:
+                              type: string
+                              minLength: 2
+                              maxLength: 80
+                              pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                            destination:
+                              type: string
+                              minLength: 2
+                              maxLength: 80
+                              pattern: ^[\p{L}][\p{L}\p{M} .'-]{1,79}$
+                            date:
+                              type: string
+                              format: date
+                            travelers:
+                              type: integer
+                              minimum: 1
+                              maximum: 20
+                          additionalProperties: false
+                        departure:
+                          type: object
+                          required:
+                            - reference
+                            - carrier
+                            - departureTime
+                            - arrivalTime
+                            - availableSeats
+                            - currency
+                            - totalPrice
+                          properties:
+                            reference:
+                              type: string
+                            carrier:
+                              type: string
+                            departureTime:
+                              type: string
+                              format: date-time
+                            arrivalTime:
+                              type: string
+                              format: date-time
+                            boardingPoint:
+                              type: string
+                            arrivalPoint:
+                              type: string
+                            availableSeats:
+                              type: integer
+                              minimum: 0
+                            currency:
+                              type: string
+                              pattern: ^[A-Z]{3}$
+                            totalPrice:
+                              type: integer
+                              minimum: 0
+                              description: Total for every traveler in the request, in currency units.
+                          additionalProperties: false
+                        status:
+                          type: string
+                          enum:
+                            - awaiting_passengers
+                            - awaiting_payment
+                            - paid_pending_confirmation
+                        contactRequired:
+                          type: boolean
+                        orderReference:
+                          type: string
+                          minLength: 1
+                        checkoutUrl:
+                          type: string
+                          format: uri
+                      required:
+                        - query
+                        - departure
+                        - expiresAt
+                        - status
+                      additionalProperties: false
                   upcoming:
                     type: array
                     items:
@@ -13273,6 +13385,7 @@ paths:
                   partial:
                     type: boolean
                 required:
+                  - pending
                   - upcoming
                   - history
                   - partial
@@ -29330,7 +29443,8 @@ paths:
       tags:
         - pay
       description: Existing Konektag operation. Handler and shared services preserve validation, authorization, error
-        responses and business rules. Session/API authentication and account restrictions run before the handler.
+        responses and business rules. Session/API authentication and account restrictions run before the handler. Active
+        public bus checkout links include product=bus for the signed-in trip continuation.
       parameters:
         - name: slug
           in: query

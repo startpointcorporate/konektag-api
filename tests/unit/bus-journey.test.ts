@@ -71,14 +71,20 @@ describe('sandbox journeys', () => {
       const [eq, fl] = (await p.search(q)).departures;
       const first = await p.hold(owner, q, eq.reference, false);
       const second = await p.hold(owner, q, fl.reference, false);
+      expect((await p.trips(owner)).pending.map(item => item.holdReference).sort()).toEqual(
+        [first.holdReference, second.holdReference].sort(),
+      );
+      expect((await p.trips('other')).pending).toEqual([]);
       expect(Date.parse(first.expiresAt) - now).toBe(600000);
       expect(Date.parse(second.expiresAt) - now).toBe(900000);
       vi.stubEnv('BUS_SANDBOX_EQ_HOLD_SECONDS', '1200');
       const next = await p.hold('other', q, eq.reference, false);
       expect(Date.parse(next.expiresAt) - now).toBe(1200000);
       now += 600000;
+      expect((await p.trips(owner)).pending.map(item => item.holdReference)).toEqual([second.holdReference]);
       expect((await p.search(q)).departures.slice(0, 2).map(d => d.availableSeats)).toEqual([5, 1]);
       now += 300000;
+      expect((await p.trips(owner)).pending).toEqual([]);
       expect((await p.search(q)).departures[1].availableSeats).toBe(4);
       now = Date.parse(eq.departureTime) - 20000;
       expect(Date.parse((await p.hold(owner, q, eq.reference, false)).expiresAt)).toBe(now + 20000);
@@ -161,13 +167,17 @@ describe('sandbox journeys', () => {
     const h = await call('holds', { ...q, reference: d[0].reference });
     expect(h.status).toBe(201);
     const hold = (await h.json()) as any;
+    expect(await (await call('trips')).json()).toMatchObject({pending:[{
+      status:'awaiting_passengers', holdReference:hold.holdReference, contactRequired:true,
+    }]});
+    expect((await call('orders', {resumeLink:'1234567890abcdef'})).status).toBe(400);
     const data = { holdReference: hold.holdReference, passengers: names, email: 'guest@example.invalid' };
     expect((await call('orders', { ...data, checkoutRequired: false })).status).toBe(400);
     const order = (await (await call('orders', { ...data, checkoutRequired: true })).json()) as any;
     expect(order.tickets).toHaveLength(3);
     expect(order.departure.totalPrice).toBe(45000);
     expect(await (await call('orders', data)).json()).toEqual(order);
-    expect(await (await call('trips')).json()).toMatchObject({ upcoming: [order] });
+    expect(await (await call('trips')).json()).toMatchObject({ pending: [], upcoming: [order] });
     p.close();
   });
 });
