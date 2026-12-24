@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { Carrier } from '../../../application/bus/progress.ts';
 import { sandboxDocument, type CarrierDocument } from './dossier.ts';
 import { buySandbox, type Buy, type CarrierPurchase } from './carrier.ts';
 type IssuedOrder = BusOrder & { carrierResult?: CarrierPurchase & { document?: CarrierDocument } };
@@ -186,9 +188,24 @@ export class SandboxProvider implements BusProvider {
   async search(q: BusSearchRequest) {
     return this.engine.offers({ owner: '', q, short: false });
   }
-  private async schedule(q: BusSearchRequest) {
+  carriers(): Carrier[] {
+    const adapter = (id: string, name: string, latency: number): Carrier => ({
+      id, name, provider: this.id, timeoutMs: 4800,
+      search: async (q, signal) => {
+        await delay(latency, undefined, { signal });
+        return this.schedule(q, name);
+      },
+    });
+    return [
+      adapter('eq', 'Équateur Express (démo)', 450),
+      adapter('fl', 'Fleuve Voyages (démo)', 2500),
+      adapter('ni', 'Niari (démo)', 1200),
+      adapter('ko', 'Kouilou (démo)', 9000),
+    ];
+  }
+  private async schedule(q: BusSearchRequest, carrier?: string) {
     const result = await this.timetable.search(q);
-    result.departures = result.departures.filter((d) => Date.parse(d.departureTime) > this.now());
+    result.departures = result.departures.filter((d) => (!carrier || d.carrier === carrier) && Date.parse(d.departureTime) > this.now());
     for (const d of result.departures) d.availableSeats -= this.used(inventory(q, d.reference));
     return result;
   }

@@ -1,3 +1,4 @@
+import { progress } from '../../../../application/bus/progress.ts';
 import type { RouteHandler } from '../../../http.ts';
 import {
   BUS_SEARCH_SCENARIOS,
@@ -71,6 +72,12 @@ export function createBusSearchHandler(service?: BusSearchService): RouteHandler
 import { providersFor } from '../../../../infrastructure/adapters/bus/registry.ts';
 export const GET:RouteHandler=async ctx=>{
   const providers=await providersFor(ctx.clientAddress);
+  if (providers && ctx.request.headers.get('accept') === 'text/event-stream') {
+    const q = parseRequest(ctx.url);
+    if (q instanceof Response) return q;
+    const carriers = providers.carriers();
+    if (carriers.length) return progress(carriers, q, true);
+  }
   const response=await createBusSearchHandler(providers?new BusSearchService(providers,true):undefined)(ctx);
   response.headers.set('cache-control','private, no-store');
   return response;

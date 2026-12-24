@@ -82,6 +82,7 @@ export interface BusTrips {
 
 // Each carrier adapter owns its API calls and maps its identifiers to this contract.
 export interface BusProvider extends BusSearchProvider {
+  carriers?(): import('./progress.ts').Carrier[];
   hold(owner: string, request: BusSearchRequest, reference: string, short: boolean): Promise<BusHold>;
   renew?(owner: string, order: string, date?: string): Promise<BusHold & { passengers: string[] }>;
   checkout(

@@ -59,7 +59,7 @@ export function documentBusSearch(paths) {
   operation.responses = {
     '200': {
       description: 'Available departures, an empty result, or a partial response. Departures with fewer seats than travelers are excluded.',
-      content: { 'application/json': { schema: { oneOf: [envelope('success'), envelope('empty'), envelope('partial')] } } },
+      content: { 'text/event-stream': { schema: { type: 'string', description: 'Opt in with Accept: text/event-stream. JSON data frames: start {type,demo,carriers:[{id,name}]}, result {type,id,state:offers|empty|timeout|error,departures} once per carrier in completion order, done {type,partial}. Same departure schema and opaque booking references as JSON.' } }, 'application/json': { schema: { oneOf: [envelope('success'), envelope('empty'), envelope('partial')] } } },
     },
     '400': {
       description: 'Invalid search criteria.',
