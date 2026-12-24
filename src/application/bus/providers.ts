@@ -50,6 +50,9 @@ export class BusProviders implements BusProvider {
     if (!values.length) throw new BusSearchUnavailableError('No carrier available');
     return { values, partial: values.length !== results.length };
   }
+  carriers() {
+    return [...this.providers.values()].flatMap(p => p.carriers?.() ?? []);
+  }
   async search(q: BusSearchRequest) {
     const { values, partial } = await this.collect((p) => p.search(q));
     return {

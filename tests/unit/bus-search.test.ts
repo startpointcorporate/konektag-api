@@ -54,3 +54,28 @@ describe('bus search facade', () => {
     expect(past.status).toBe(400);
   });
 });
+
+import { progress, type Carrier } from '../../src/application/bus/progress.ts';
+
+it('streams filtered group offers before independent errors and both deadlines', async () => {
+  const q = { origin: 'Pointe-Noire', destination: 'Brazzaville', date: '2099-01-01', travelers: 3, scenario: 'success' as const };
+  const carrier = (id: string, search: Carrier['search'], timeoutMs = 500): Carrier =>
+    ({ id, name: id, provider: id, timeoutMs, search });
+  const stuck: Carrier['search'] = () => new Promise(() => {});
+  const res = progress([
+    carrier('slow', stuck, 20), carrier('global', stuck),
+    carrier('fast', query => new DemoBusSearchProvider().search(query)),
+    carrier('broken', async () => { throw Error(); }),
+    carrier('empty', async () => ({ departures: [], warnings: [], partial: false })),
+  ], q, true, 80);
+  const frames = (await res.text()).trim().split('\n\n').map(s => JSON.parse(s.slice(6)));
+  expect(frames[0].carriers).toHaveLength(5);
+  const offers = frames.find(f => f.state === 'offers');
+  expect(offers.departures.map((d: any) => d.totalPrice)).toEqual([45000, 52500]);
+  expect(offers.departures[0].reference).toMatch(/^fast~/);
+  expect(frames.slice(-3).map(f => f.id)).toEqual(['slow', 'global', undefined]);
+  expect(frames.filter(f => f.state === 'timeout')).toHaveLength(2);
+  expect(frames.find(f => f.id === 'broken').state).toBe('error');
+  expect(frames.find(f => f.id === 'empty').state).toBe('empty');
+  expect(frames.at(-1)).toEqual({ type: 'done', partial: true });
+});
