@@ -60,9 +60,7 @@ for (const mode of ['supplier', 'konektag'] as const)
     };
     await expect(
       bookingPolicy(mode, 'commission', { ...policy().contract, providerCountry: 'LB' }, { database }),
-    ).rejects.toMatchObject({
-      code: 'COUNTRY_RULE_NOT_FOUND',
-    });
+    ).rejects.toThrow('UNSUPPORTED_SANDBOX_CARRIER');
     const config = await bookingPolicy(
       mode,
       mode === 'supplier' ? 'commission' : 'free_price',
@@ -300,6 +298,15 @@ for (const mode of ['supplier', 'konektag'] as const)
         return Response.json({ data: notes[0] });
       });
       vi.stubGlobal('fetch', post);
+      await p.engine.flush(async (event, route) => {
+        await recordFrappeSale(event, route);
+        throw Error('SALE_ROUTE_REVIEW');
+      });
+      const [blocked] = p.engine.blockedProjections();
+      expect(blocked.eventId).toBe(unacknowledged);
+      const retry = () => p.engine.retryProjection(Number(blocked.seq), unacknowledged, 'operator', 'route verified');
+      retry();
+      expect(retry).toThrow('PROJECTION_STATE_CHANGED');
       const flush = () =>
         p.engine.flush(async (event, route) => {
           events.push(event);
@@ -309,6 +316,8 @@ for (const mode of ['supplier', 'konektag'] as const)
       await flush();
       await flush();
 
+      expect(p.engine.blockedProjections()).toEqual([]);
+      expect(p.engine.projectionHistory(Number(blocked.seq)).map(r => r.action)).toEqual(['blocked', 'retry', 'sent']);
       expect(notes).toHaveLength(1);
       expect(notes[0].content).toContain(unacknowledged);
 

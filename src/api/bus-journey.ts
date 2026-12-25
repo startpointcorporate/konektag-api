@@ -47,7 +47,7 @@ export function journey(
           await provider.webhook(data.notification, data.signature);
           return json({ accepted: true });
         }
-        if ('checkoutRequired' in data && data.checkoutRequired !== true)
+        if (data.checkoutRequired !== true)
           throw new BusFailure(400, 'INVALID_REQUEST');
         const account = ctx.request.headers.get('x-bus-account') === '1';
         const email = typeof data.email === 'string' ? data.email.trim() : '';

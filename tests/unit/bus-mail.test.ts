@@ -106,10 +106,10 @@ it('rejects invalid addresses and reference-only ticket access at the HTTP bound
       ),
     );
   expect(
-    (await post('orders', { holdReference: h.holdReference, passengers: names, email: 'invalid' })).status,
+    (await post('orders', { checkoutRequired: true, holdReference: h.holdReference, passengers: names, email: 'invalid' })).status,
   ).toBe(400);
   expect(send).not.toHaveBeenCalled();
-  const data = { holdReference: h.holdReference, passengers: names, email: contact.email };
+  const data = { checkoutRequired: true, holdReference: h.holdReference, passengers: names, email: contact.email };
   expect((await post('orders', { ...data, site: 'OTHER' })).status).toBe(400);
   const res = await Promise.all([post('orders', data), post('orders', data)]);
   await provider.deliverPending();

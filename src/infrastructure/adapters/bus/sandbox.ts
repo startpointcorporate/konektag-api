@@ -192,7 +192,7 @@ export class SandboxProvider implements BusProvider {
     const adapter = (id: string, name: string, latency: number): Carrier => ({
       id, name, provider: this.id, timeoutMs: 4800,
       search: async (q, signal) => {
-        await delay(latency, undefined, { signal });
+        await delay(q.scenario === 'empty' ? Math.min(latency, 250) : latency, undefined, { signal });
         return this.schedule(q, name);
       },
     });

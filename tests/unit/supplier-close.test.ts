@@ -166,8 +166,21 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
         });
       await expect(payment(amount + 1)).rejects.toThrow('PAYMENT_MISMATCH');
       expect((await payment(amount)).name).toBe((await payment(amount)).name);
-      if (mode === 'supplier')
-        expect(docs.get('Sales Invoice')![0]).toMatchObject({ docstatus: 0, grand_total: 6400 });
+      if (mode === 'supplier') {
+        const invoice = docs.get('Sales Invoice')![0];
+        expect(invoice).toMatchObject({ docstatus: 0, grand_total: 6400 });
+        Object.assign(invoice, { net_total: 6400, total_taxes_and_charges: 1209.6, grand_total: 7609.6,
+          rounded_total: 7610, rounding_adjustment: 0.4 });
+        await expect(close()).rejects.toThrow('CLOSE_AMOUNT_CONFLICT');
+        Object.assign(invoice, { total_taxes_and_charges: 0, grand_total: 6400, rounded_total: 6400, rounding_adjustment: 0 });
+        invoice.docstatus = 1;
+        await expect(close()).rejects.toThrow('SUBMITTED_INVOICE_REVIEW:' + first.document);
+        invoice.items[0].rate++;
+        await expect(close()).rejects.toThrow('INVOICE_REVIEW');
+        expect(docs.get('Sales Invoice')).toHaveLength(1);
+        invoice.po_no = 'changed';
+        await expect(close()).rejects.toThrow('DOCUMENT_CONFLICT');
+      }
     } finally {
       db.close();
       bus.close();
@@ -192,6 +205,9 @@ it('uses the carrier network without requesting buyer residence and rejects a di
   };
   const config = await bookingPolicy('konektag', 'free_price', policy().contract, deps);
   expect(config.route).toMatchObject({ site: 'CONGO', paymentCountry: 'CG' });
+  const foreign = await bookingPolicy('konektag', 'free_price', { ...policy().contract, providerCountry: 'FR' }, deps);
+  expect(foreign.contract.providerCountry).toBe('FR');
+  expect(foreign.route).toEqual(config.route);
   const alias = {
     ...env,
     MARKETPLACE_TRANSACTION_MERCHANTS: JSON.stringify({ 'konektag-cg': { site: 'KONEKTAG_CG' } }),

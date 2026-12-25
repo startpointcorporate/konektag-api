@@ -7,7 +7,7 @@ export function policy() {
   if (
     process.env.BUS_SANDBOX_CONTRACT_SITE !== 'CONGO' ||
     process.env.BUS_SANDBOX_COMPANY !== 'konektag congo' ||
-    process.env.BUS_SANDBOX_PROVIDER_COUNTRY !== 'CG'
+    !['CG', 'FR'].includes(process.env.BUS_SANDBOX_PROVIDER_COUNTRY || '')
   )
     throw Error('SANDBOX_CONTRACT_INVALID');
   return bookingPolicy(
@@ -83,7 +83,7 @@ export const konektag: Gateway = {
     const site = c.route.site;
     const terms = await beneficiaryTerms(site, site);
     if (
-      terms.country !== c.contract.providerCountry ||
+      terms.country !== c.route.paymentCountry ||
       terms.currency !== c.currency ||
       terms.networkSite !== site ||
       terms.beneficiarySite !== site

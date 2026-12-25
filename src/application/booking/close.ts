@@ -83,7 +83,7 @@ export async function recordFrappeSale(event: FrappeProjectionEvent, route: Kone
     event.event_type !== 'MERCHANT_SALE_CREATED' ||
     event.payload.Environment !== 'sandbox' ||
     event.payload.NetworkSite !== route.site ||
-    event.payload.ProviderCountry !== 'CG' ||
+    !['CG', 'FR'].includes(String(event.payload.ProviderCountry)) ||
     event.payload.ContractCompany !== 'konektag congo' ||
     route.site !== 'CONGO' ||
     route.paymentCountry !== 'CG' ||
@@ -208,7 +208,7 @@ function calculate(db: DatabaseSync, p: Period, terms?: z.infer<typeof rule>) {
   if (!rows.length) throw Error('NO_SALES');
   const lines = rows.flatMap((row) => {
     const s: Sale = JSON.parse(String(row.data));
-    if (s.providerCountry !== 'CG' || s.company !== p.company || s.country !== 'CG' || s.site !== p.site)
+    if (!['CG', 'FR'].includes(s.providerCountry) || s.company !== p.company || s.country !== 'CG' || s.site !== p.site)
       throw Error('SALE_ROUTE_REVIEW');
     return adjusted(db, s);
   });
@@ -222,6 +222,17 @@ function calculate(db: DatabaseSync, p: Period, terms?: z.infer<typeof rule>) {
     ? 0
     : lines.filter((l) => l.collector === 'konektag').reduce((n, l) => n + l.netGross, 0);
   return { period: p, terms, lines, supplierGross, clientPaid, due, payout };
+}
+function invoiceAmount(doc: any, net: number) {
+  const tax = Number(doc.total_taxes_and_charges ?? 0);
+  const gross = Number(doc.grand_total);
+  const amount = Number(doc.rounded_total || gross);
+  const adjustment = Number(doc.rounding_adjustment ?? 0);
+  if (!money(amount) || !Number.isFinite(tax) || !Number.isFinite(gross) || !Number.isFinite(adjustment) ||
+      tax < 0 || Number(doc.net_total ?? gross) !== net || Math.abs(net + tax - gross) > 0.00001 ||
+      Math.abs(adjustment) > 0.5 || Math.abs(gross + adjustment - amount) > 0.00001)
+    throw Error('INVOICE_REVIEW');
+  return amount;
 }
 export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period) {
   validate(p);
@@ -259,6 +270,7 @@ export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period)
   });
   const digest = hash(report);
   let doc;
+  let payable = report.payout;
   if (invoice && report.due > 0) {
     const code = 'TEST-KON-173-INTERMEDIATION';
     const item =
@@ -274,9 +286,10 @@ export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period)
       }));
     if (item.item_name !== 'Service d’intermédiation' || item.is_stock_item)
       throw Error('SERVICE_ITEM_CONFLICT');
-    doc =
-      (await one(site, 'Sales Invoice', 'po_no', key)) ??
-      (await site.insert('Sales Invoice', {
+    const saved = db.prepare('SELECT document FROM supplier_closes WHERE key=?').get(key)?.document;
+    const existing = await one(site, 'Sales Invoice', 'po_no', key);
+    if (saved && existing?.name !== saved) throw Error('DOCUMENT_CONFLICT');
+    doc = existing ?? (await site.insert('Sales Invoice', {
         docstatus: 0,
         company: p.company,
         customer: lead.customer,
@@ -295,21 +308,30 @@ export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period)
         ],
       }));
     if (
-      doc.docstatus === 2 ||
+      ![0, 1].includes(doc.docstatus) || doc.po_no !== key ||
+      doc.is_return || doc.update_stock || doc.items?.length !== 1 ||
+      doc.items[0].item_code !== code || Number(doc.items[0].qty) !== 1 ||
+      Number(doc.items[0].rate) !== report.due ||
       doc.remarks !== key + ' ' + lead.name + ' ' + digest ||
       doc.company !== p.company ||
       doc.currency !== p.currency ||
-      doc.customer !== lead.customer ||
-      Number(doc.grand_total) !== report.due
+      doc.customer !== lead.customer
     )
       throw Error('INVOICE_REVIEW');
+    payable = invoiceAmount(doc, report.due);
+    // Sandbox issues drafts only. Never adopt an externally submitted invoice as a draft.
+    if (doc.docstatus === 1) throw Error('SUBMITTED_INVOICE_REVIEW:' + doc.name);
   } else doc = await note(site, 'STATEMENT-' + key, report);
   if (!doc?.name) throw Error('DOCUMENT_MISSING');
+  db.exec('CREATE TABLE IF NOT EXISTS close_totals(key TEXT PRIMARY KEY, payable INTEGER NOT NULL)');
   const stored = db
     .prepare('UPDATE supplier_closes SET document=? WHERE key=? AND (document IS NULL OR document=?)')
     .run(doc.name, key, doc.name);
   if (!stored.changes) throw Error('DOCUMENT_CONFLICT');
-  return { key, document: doc.name, report };
+  db.prepare('INSERT OR IGNORE INTO close_totals(key,payable) VALUES(?,?)').run(key, payable);
+  if (db.prepare('SELECT payable FROM close_totals WHERE key=?').get(key)?.payable !== payable)
+    throw Error('CLOSE_AMOUNT_CONFLICT');
+  return { key, document: doc.name, report, payable };
 }
 export async function recordTestPayment(db: DatabaseSync, site: FrappeSite, key: string, input: unknown) {
   const receipt = proof.parse(input);
@@ -318,7 +340,12 @@ export async function recordTestPayment(db: DatabaseSync, site: FrappeSite, key:
   const report = JSON.parse(String(row.data));
   await checkSite(site, period.parse(report.period));
   const incoming = report.period.commercial === 'commission';
-  if (!receipt.amount || receipt.amount !== (incoming ? report.due : report.payout))
+  const payable = db.prepare('SELECT payable FROM close_totals WHERE key=?').get(key)?.payable;
+  if (incoming) {
+    const verified = await closePeriod(db, site, report.period);
+    if (verified.document !== row.document || verified.payable !== payable) throw Error('INVOICE_REVIEW');
+  }
+  if (!receipt.amount || receipt.amount !== payable)
     throw Error('PAYMENT_MISMATCH');
   const match = db
     .prepare('UPDATE supplier_closes SET settlement=? WHERE key=? AND (settlement IS NULL OR settlement=?)')

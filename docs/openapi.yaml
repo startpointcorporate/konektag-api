@@ -12393,6 +12393,7 @@ paths:
                     - holdReference
                     - email
                     - passengers
+                    - checkoutRequired
                   additionalProperties: false
                 - type: object
                   properties:
