@@ -7,7 +7,16 @@ import { frappeSite } from '../../application/marketplace-transactions/frappe-si
 if (process.env.BUS_SANDBOX_ENABLED !== '1') throw Error('SANDBOX_DISABLED');
 const path = '/app/bus-sandbox/trips.sqlite';
 const role = process.argv[2];
-if (['open-lead', 'adjust', 'close', 'payment'].includes(role)) {
+if (['blocked', 'retry-projection', 'projection-history'].includes(role)) {
+  const worker = new SandboxProvider(path);
+  try {
+    const input = JSON.parse(process.env.BUS_CLOSE_INPUT || '{}');
+    if (role === 'retry-projection')
+      worker.engine.retryProjection(input.seq, input.eventId, input.actor, input.reason);
+    console.log(JSON.stringify(role === 'blocked' ? worker.engine.blockedProjections()
+      : worker.engine.projectionHistory(input.seq)));
+  } finally { worker.close(); }
+} else if (['open-lead', 'adjust', 'close', 'payment'].includes(role)) {
   const input = JSON.parse(process.env.BUS_CLOSE_INPUT || '{}');
   // A separate SQLite lock file serializes all closing jobs across processes.
   const lock = new DatabaseSync(path + '.close-lock');

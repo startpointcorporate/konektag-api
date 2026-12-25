@@ -65,6 +65,9 @@ export class Engine<Q, O, H, I, D, T, Results> {
  id TEXT PRIMARY KEY,provider TEXT,hold TEXT,owner TEXT,charge TEXT,input TEXT,
  session TEXT,receipt TEXT,paid INTEGER,done INTEGER,settlement TEXT,
  UNIQUE(provider,hold),UNIQUE(provider,receipt),UNIQUE(provider,settlement));
+ CREATE TABLE IF NOT EXISTS projection_audit(
+ id INTEGER PRIMARY KEY,seq INTEGER NOT NULL,event_id TEXT NOT NULL,action TEXT NOT NULL,
+ actor TEXT NOT NULL,reason TEXT NOT NULL,at TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE IF NOT EXISTS projections(seq INTEGER PRIMARY KEY, event TEXT, sent INTEGER DEFAULT 0);`);
   }
   offers(q: Q) {
@@ -226,6 +229,30 @@ export class Engine<Q, O, H, I, D, T, Results> {
     };
     this.db.prepare('INSERT INTO projections(event) VALUES(?)').run(JSON.stringify(event));
   }
+  blockedProjections() {
+    return this.db.prepare(`SELECT seq, json_extract(event,'$.event_id') AS eventId,
+      json_extract(event,'$.operation_id') AS operationId,
+      (SELECT reason FROM projection_audit WHERE seq=p.seq ORDER BY id DESC LIMIT 1) AS reason
+      FROM projections p WHERE sent=-1 ORDER BY seq`).all();
+  }
+  projectionHistory(seq: number) {
+    return this.db.prepare('SELECT * FROM projection_audit WHERE seq=? ORDER BY id').all(seq);
+  }
+  retryProjection(seq: number, eventId: string, actor: string, reason: string) {
+    if (!Number.isSafeInteger(seq) || typeof actor !== 'string' || !actor.trim() ||
+        typeof reason !== 'string' || !reason.trim()) throw Error('AUDIT_REQUIRED');
+    this.transition(seq, eventId, 'retry', actor, reason);
+  }
+  private transition(seq: number, id: string, action: 'blocked' | 'retry' | 'sent', actor: string, reason: string) {
+    atomic(this.db, () => {
+      const next = { blocked: -1, retry: 0, sent: 1 }[action];
+      const result = this.db.prepare(`UPDATE projections SET sent=? WHERE seq=? AND sent=?
+        AND json_extract(event,'$.event_id')=?`).run(next, seq, action === 'retry' ? -1 : 0, id);
+      if (!result.changes) throw Error('PROJECTION_STATE_CHANGED');
+      this.db.prepare('INSERT INTO projection_audit(seq,event_id,action,actor,reason) VALUES(?,?,?,?,?)')
+        .run(seq, id, action, actor, reason);
+    });
+  }
   async flush(dispatch: (e: FrappeProjectionEvent, route: KonektagSiteRoute) => Promise<void>) {
     const deferred = new Set<string>();
     for (const row of this.db
@@ -234,7 +261,7 @@ export class Engine<Q, O, H, I, D, T, Results> {
       const event: FrappeProjectionEvent = JSON.parse(String(row.event));
       const { c } = this.load(event.operation_id);
       if (!c.route?.site || c.contract?.site !== c.route.site || !c.contract.company) {
-        this.db.prepare('UPDATE projections SET sent=-1 WHERE seq=?').run(row.seq);
+        this.transition(Number(row.seq), event.event_id, 'blocked', 'worker', 'INVALID_CONTRACT_ROUTE');
         continue;
       }
       if (deferred.has(event.operation_id)) continue;
@@ -243,12 +270,12 @@ export class Engine<Q, O, H, I, D, T, Results> {
       } catch (error) {
         if (error instanceof Error && error.message === 'SALE_ROUTE_REVIEW') {
           deferred.add(event.operation_id);
-          this.db.prepare('UPDATE projections SET sent=-1 WHERE seq=?').run(row.seq);
+          this.transition(Number(row.seq), event.event_id, 'blocked', 'worker', 'SALE_ROUTE_REVIEW');
           continue;
         }
         throw error;
       }
-      this.db.prepare('UPDATE projections SET sent=1 WHERE seq=?').run(row.seq);
+      this.transition(Number(row.seq), event.event_id, 'sent', 'worker', 'dispatched');
     }
   }
 }

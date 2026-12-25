@@ -83,7 +83,7 @@ export async function recordFrappeSale(event: FrappeProjectionEvent, route: Kone
     event.event_type !== 'MERCHANT_SALE_CREATED' ||
     event.payload.Environment !== 'sandbox' ||
     event.payload.NetworkSite !== route.site ||
-    event.payload.ProviderCountry !== 'CG' ||
+    !['CG', 'FR'].includes(String(event.payload.ProviderCountry)) ||
     event.payload.ContractCompany !== 'konektag congo' ||
     route.site !== 'CONGO' ||
     route.paymentCountry !== 'CG' ||
@@ -208,7 +208,7 @@ function calculate(db: DatabaseSync, p: Period, terms?: z.infer<typeof rule>) {
   if (!rows.length) throw Error('NO_SALES');
   const lines = rows.flatMap((row) => {
     const s: Sale = JSON.parse(String(row.data));
-    if (s.providerCountry !== 'CG' || s.company !== p.company || s.country !== 'CG' || s.site !== p.site)
+    if (!['CG', 'FR'].includes(s.providerCountry) || s.company !== p.company || s.country !== 'CG' || s.site !== p.site)
       throw Error('SALE_ROUTE_REVIEW');
     return adjusted(db, s);
   });
@@ -274,9 +274,10 @@ export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period)
       }));
     if (item.item_name !== 'Service d’intermédiation' || item.is_stock_item)
       throw Error('SERVICE_ITEM_CONFLICT');
-    doc =
-      (await one(site, 'Sales Invoice', 'po_no', key)) ??
-      (await site.insert('Sales Invoice', {
+    const saved = db.prepare('SELECT document FROM supplier_closes WHERE key=?').get(key)?.document;
+    const existing = await one(site, 'Sales Invoice', 'po_no', key);
+    if (saved && existing?.name !== saved) throw Error('DOCUMENT_CONFLICT');
+    doc = existing ?? (await site.insert('Sales Invoice', {
         docstatus: 0,
         company: p.company,
         customer: lead.customer,
@@ -295,7 +296,10 @@ export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period)
         ],
       }));
     if (
-      doc.docstatus === 2 ||
+      ![0, 1].includes(doc.docstatus) || doc.po_no !== key ||
+      doc.is_return || doc.update_stock || doc.items?.length !== 1 ||
+      doc.items[0].item_code !== code || Number(doc.items[0].qty) !== 1 ||
+      Number(doc.items[0].rate) !== report.due ||
       doc.remarks !== key + ' ' + lead.name + ' ' + digest ||
       doc.company !== p.company ||
       doc.currency !== p.currency ||
@@ -303,6 +307,8 @@ export async function closePeriod(db: DatabaseSync, site: FrappeSite, p: Period)
       Number(doc.grand_total) !== report.due
     )
       throw Error('INVOICE_REVIEW');
+    // Sandbox issues drafts only. Never adopt an externally submitted invoice as a draft.
+    if (doc.docstatus === 1) throw Error('SUBMITTED_INVOICE_REVIEW:' + doc.name);
   } else doc = await note(site, 'STATEMENT-' + key, report);
   if (!doc?.name) throw Error('DOCUMENT_MISSING');
   const stored = db

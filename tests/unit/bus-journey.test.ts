@@ -172,12 +172,26 @@ describe('sandbox journeys', () => {
     }]});
     expect((await call('orders', {resumeLink:'1234567890abcdef'})).status).toBe(400);
     const data = { holdReference: hold.holdReference, passengers: names, email: 'guest@example.invalid' };
-    expect((await call('orders', { ...data, checkoutRequired: false })).status).toBe(400);
+    const checkout = vi.spyOn(r, 'checkout');
+    for (const value of [undefined, false, 1, 'true', null])
+      expect((await call('orders', { ...data, checkoutRequired: value })).status).toBe(400);
+    expect(checkout).not.toHaveBeenCalled();
     const order = (await (await call('orders', { ...data, checkoutRequired: true })).json()) as any;
     expect(order.tickets).toHaveLength(3);
     expect(order.departure.totalPrice).toBe(45000);
-    expect(await (await call('orders', data)).json()).toEqual(order);
+    expect(await (await call('orders', { ...data, checkoutRequired: true })).json()).toEqual(order);
     expect(await (await call('trips')).json()).toMatchObject({ pending: [], upcoming: [order] });
     p.close();
   });
+});
+
+it('finishes the explicit empty sandbox scenario without a timeout', async () => {
+  const { progress } = await import('../../src/application/bus/progress.ts');
+  const p = fixture(':memory:');
+  try {
+    const response = progress(p.carriers(), { ...q, scenario: 'empty' }, true);
+    const frames = (await response.text()).trim().split('\n\n').map(s => JSON.parse(s.slice(6)));
+    expect(frames.slice(1, -1).map(f => f.state)).toEqual(Array(4).fill('empty'));
+    expect(frames.at(-1)).toEqual({ type: 'done', partial: false });
+  } finally { p.close(); }
 });
