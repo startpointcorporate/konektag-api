@@ -45,12 +45,13 @@ if (['blocked', 'retry-projection', 'projection-history'].includes(role)) {
           const lead = await openLead(site, p, input.terms);
           console.log(JSON.stringify({ lead: lead.name }));
         } else {
-          const { key, document, report } = await closePeriod(db, site, p);
+          const { key, document, report, payable } = await closePeriod(db, site, p);
           console.log(
             JSON.stringify({
               key,
               document,
-              amount: report.due,
+              amount: payable,
+              net: report.due,
               currency: p.currency,
               lines: report.lines.length,
             }),

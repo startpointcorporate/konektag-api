@@ -169,6 +169,10 @@ for (const commercial of ['commission', 'free_price', 'suggested_price'] as cons
       if (mode === 'supplier') {
         const invoice = docs.get('Sales Invoice')![0];
         expect(invoice).toMatchObject({ docstatus: 0, grand_total: 6400 });
+        Object.assign(invoice, { net_total: 6400, total_taxes_and_charges: 1209.6, grand_total: 7609.6,
+          rounded_total: 7610, rounding_adjustment: 0.4 });
+        await expect(close()).rejects.toThrow('CLOSE_AMOUNT_CONFLICT');
+        Object.assign(invoice, { total_taxes_and_charges: 0, grand_total: 6400, rounded_total: 6400, rounding_adjustment: 0 });
         invoice.docstatus = 1;
         await expect(close()).rejects.toThrow('SUBMITTED_INVOICE_REVIEW:' + first.document);
         invoice.items[0].rate++;
