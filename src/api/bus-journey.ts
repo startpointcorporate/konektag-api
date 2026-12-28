@@ -2,7 +2,9 @@ import { KonektagSiteError, konektagSiteErrorStatus } from '../application/share
 import type { RouteHandler } from './http.ts';
 import { BusFailure, BusSearchUnavailableError } from '../application/bus/contracts.ts';
 import { networkJourney } from '../infrastructure/adapters/bus/network-journey.ts';
-import { providersFor } from '../infrastructure/adapters/bus/registry.ts';
+import { checkoutReceipt } from '../infrastructure/adapters/bus/payments.ts';
+import { localDossier } from '../infrastructure/adapters/bus/dossier.ts';
+import { isDesignRelay, providersFor } from '../infrastructure/adapters/bus/registry.ts';
 import { parseRequest, validDate } from './routes/public/bus/search.ts';
 
 const json = (value: unknown, status = 200) =>
@@ -14,7 +16,8 @@ export function journey(
 ): RouteHandler {
   return async (ctx) => {
     const legacy = await resolve(ctx.clientAddress);
-    if (!legacy) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
+    const design = !legacy && await isDesignRelay(ctx.clientAddress);
+    if (!legacy && !design) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
     const owner = ctx.request.headers.get('x-bus-owner') || '';
     if (!/^[0-9a-f]{64}$/.test(owner)) return json({ error: 'UNAUTHENTICATED' }, 401);
     let scoped: Awaited<ReturnType<typeof networkJourney>> | undefined;
@@ -33,6 +36,16 @@ export function journey(
         delete data.country;
       }
       const provider=scoped ?? legacy;
+      if (!provider) return json({error:'BUS_SEARCH_UNAVAILABLE'},503);
+      const present=(result:Awaited<ReturnType<typeof provider.resume>>)=>{
+        if (!scoped || ctx.request.headers.get('accept')!=='application/pdf') return json(result);
+        if (!('tickets' in result)) throw new BusFailure(409,'TICKETS_NOT_READY');
+        const doc=localDossier(result,result.orderReference,ctx.request.headers.get('x-bus-language')==='en'?'en':'fr');
+        return new Response(new Uint8Array(doc.bytes),{headers:{
+          'content-type':doc.format==='pdf'?'application/pdf':'text/plain; charset=utf-8',
+          'content-disposition':'attachment; filename="konektag.'+doc.format+'"','cache-control':'private, no-store',
+        }});
+      };
       if (operation==='prices') {
         if (!scoped) throw new BusFailure(400,'COUNTRY_REQUIRED');
         const url=new URL(ctx.url);
@@ -47,7 +60,7 @@ export function journey(
       if (operation === 'tickets') {
         if (typeof data.token !== 'string' || Object.keys(data).length !== 1)
           throw new BusFailure(404, 'TICKETS_NOT_FOUND');
-        return json(await provider.tickets(owner, data.token));
+        return present(await provider.tickets(owner, data.token));
       }
       if (operation === 'retry') {
         if (typeof data.holdReference !== 'string' || Object.keys(data).length !== 1)
@@ -55,6 +68,18 @@ export function journey(
         return json({ emailStatus: await provider.retry(owner, data.holdReference) });
       }
       if (operation === 'orders') {
+        if (scoped && typeof data.checkoutSession==='string' && typeof data.confirmPayment==='boolean' && Object.keys(data).length===2) {
+          const receipt=checkoutReceipt(data.checkoutSession,String(raw).toUpperCase());
+          const order=await scoped.resume(owner,receipt.view.orderReference);
+          if (!('tickets' in order) && order.status==='awaiting_payment') {
+            if (!order.checkoutUrl) throw Error('MISMATCH');
+            const checkout=new URL(order.checkoutUrl);
+            if (checkout.origin!==(design?'https://design.konektag.eu':'https://dev.konektag.eu') ||
+                checkout.searchParams.get('session')!==data.checkoutSession) throw Error('MISMATCH');
+            if (data.confirmPayment) await scoped.webhook(receipt.body,receipt.sign());
+          }
+          return json(receipt.view);
+        }
         if (Object.keys(data).length === 1 && typeof data.resumeLink === 'string') {
           if (ctx.request.headers.get('x-bus-account') !== '1' || !/^[a-f0-9]{16}$/.test(data.resumeLink))
             throw new BusFailure(400, 'INVALID_REQUEST');
@@ -63,7 +88,7 @@ export function journey(
           return json({ accepted: true });
         }
         if (Object.keys(data).length === 1 && typeof data.orderReference === 'string')
-          return json(await provider.resume(owner, data.orderReference));
+          return present(await provider.resume(owner, data.orderReference));
         if (
           Object.keys(data).length === 2 &&
           typeof data.notification === 'string' &&
@@ -98,6 +123,7 @@ export function journey(
             holdReference,
             passengers.map((n: string) => n.trim()),
             {
+              ...(design && {design:true}),
               email,
               account,
               language: ctx.request.headers.get('x-bus-language') === 'en' ? 'en' : 'fr',

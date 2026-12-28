@@ -23,7 +23,7 @@ export function ticketMessage(
   const fr = language === 'fr';
   const trip = tripDetails(order, language);
   const n = order.tickets.length;
-  const href = 'https://dev.konektag.eu/marketplace/bus/billets/' + (order.query.country ? '?country='+encodeURIComponent(order.query.country) : '') + '#' + token;
+  const href = (order.design ? 'https://design.konektag.eu' : 'https://dev.konektag.eu') + '/marketplace/bus/billets/' + (order.query.country ? '?country='+encodeURIComponent(order.query.country) : '') + '#' + token;
   const heading = fr
     ? n === 1
       ? 'Votre billet de bus est confirmé'

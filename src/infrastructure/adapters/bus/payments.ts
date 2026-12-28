@@ -25,6 +25,17 @@ function signature(value: string) {
   if (!key || key.length < 32) throw Error('CONFIG');
   return createHmac('sha256', key).update(value).digest('hex');
 }
+// Only sign a simulated receipt for the exact checkout previously issued to this owner.
+export function checkoutReceipt(session:string,country:string) {
+  if (!/^[A-Za-z0-9_-]{1,1024}\.[a-f0-9]{64}$/.test(session)) throw Error('SIGNATURE');
+  const [data,mac]=session.split('.');
+  if (!timingSafeEqual(Buffer.from(mac),Buffer.from(signature('checkout:'+data)))) throw Error('SIGNATURE');
+  const {country:market,supplier,id,amount,currency,expires,language}=JSON.parse(Buffer.from(data,'base64url').toString());
+  if (!supplier || market!==country || !Number.isSafeInteger(amount) || !/^[A-Z]{3}$/.test(currency)) throw Error('MISMATCH');
+  if (Date.now()>=expires) throw Error('EXPIRED');
+  const body=JSON.stringify({id,amount,currency,reference:'TEST-'+id,timestamp:Date.now()});
+  return {body,sign:()=>signature('paid:'+body),view:{orderReference:supplier+'~'+id,amount,currency,language}};
+}
 export function verified(body: string, sig: string): Receipt {
   if (
     typeof body !== 'string' ||
