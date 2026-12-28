@@ -48,7 +48,7 @@ it('resolves the selected network and requests only eligible transport suppliers
  expect(fetcher).toHaveBeenCalledTimes(4);
  const url=fetcher.mock.calls[0][0];
  expect(url.hostname).toBe('europe.test');
- expect(JSON.parse(url.searchParams.get('filters')!)).toEqual([['enabled','=',1],['is_demo','=',1],['ticket_category','=','Transport'],['country_code','=','FR']]);
+ expect(JSON.parse(url.searchParams.get('filters')!)).toEqual([['enabled','=',1],['ticket_category','=','Transport'],['country_code','=','FR']]);
 });
 it('refuses duplicate countries, invalid input and non-Web peers',async()=>{
  expect((await call('FR&country=CG')).status).toBe(400);
@@ -107,5 +107,14 @@ it('allows verified Web relays for searches only',async()=>{
    expect(await registry.isSearchRelay(peer,ptr,lookup)).toBe(service!=='other');
    expect(await registry.isDevRelay(peer,ptr,lookup)).toBe(service==='konektag-web-dev');
    expect(await registry.isSearchRelay(peer,ptr,async()=>['10.42.1.64'])).toBe(false);
+ }
+});
+it('queries active suppliers identically regardless of their Frappe demo flag',async()=>{
+ for(const flags of [[0],[1],[0,1]]){
+  const carriers=ticketCarriers(flags.map((is_demo,i)=>({...fixture(i),is_demo})),'FR',async()=>offer);
+  const frames:object[]=[];
+  const result=await visitSuppliers(carriers,q,signal,f=>frames.push(f));
+  expect(result.departures).toHaveLength(flags.length);
+  expect(frames[0]).toMatchObject({demo:flags.includes(1)});
  }
 });

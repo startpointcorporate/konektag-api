@@ -15,7 +15,7 @@ const row = z.object({
   booking_path:z.string().optional(), connector_code:z.string(), api_url:z.string(), search_path:z.string(), search_method:z.string(),
   auth_mode:z.string(), k8s_secret_name:z.string(), api_key_name:z.string(), api_secret_name:z.string(),
   timeout_seconds:z.number().int().positive(), currency:z.string().regex(/^[A-Z]{3}$/),
-  sort_order:z.number().int(), enabled:z.literal(1), is_demo:z.literal(1), country_code:z.string(),
+  sort_order:z.number().int(), enabled:z.literal(1), is_demo:z.union([z.literal(0),z.literal(1)]), country_code:z.string(),
   ticket_category:z.literal('Transport'),
 });
 type Supplier = z.infer<typeof row>;
@@ -82,7 +82,7 @@ export function ticketCarriers(records: unknown[], country: string, post: Suppli
           throw Error('UNSUPPORTED_SUPPLIER_CONFIGURATION');
     }
     return {
-      id, provider:id, name:s.display_name, timeoutMs:Math.min(2000,s.timeout_seconds*1000),
+      id, provider:id, demo:s.is_demo===1, name:s.display_name, timeoutMs:Math.min(2000,s.timeout_seconds*1000),
       async reserve(query: BusSearchRequest, offer: BusHold['departure'], token: string, short: boolean) {
         validate();
         if (s.booking_path !== '/v1/bookings') throw Error('UNSUPPORTED_SUPPLIER_CONFIGURATION');
@@ -133,7 +133,7 @@ async function readDirectory(route:Route,country:string) {
   const signal = AbortSignal.timeout(2500);
   const site = konektagFrappeSite(route,process.env,(url,init)=>fetch(url,{...init,signal,redirect:'error'}));
   const rows = await site.list('Ticket Supplier',[
-    ['enabled','=',1],['is_demo','=',1],['ticket_category','=','Transport'],
+    ['enabled','=',1],['ticket_category','=','Transport'],
     ['country_code','=',country],
   ],fields,101,'sort_order asc');
   return ticketCarriers(rows,country);

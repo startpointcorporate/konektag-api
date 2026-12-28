@@ -2,6 +2,7 @@ import type { BusProviderResult, BusSearchRequest } from './contracts.ts';
 import { BusSearchService } from './search-service.ts';
 
 export interface Carrier {
+  demo?: boolean;
   id: string;
   name: string;
   provider: string;
@@ -57,7 +58,7 @@ export async function visitSuppliers(carriers: Carrier[], query: BusSearchReques
   const departures: import('./contracts.ts').BusDeparture[] = [];
   let failed = 0;
   let partial = false;
-  emit({type:'start',demo:true,sequential:true,carriers:carriers.map(({id,name})=>({id,name}))});
+  emit({type:'start',demo:carriers.some(c=>c.demo),sequential:true,carriers:carriers.map(({id,name})=>({id,name}))});
   for (const [index,carrier] of carriers.entries()) {
     signal.throwIfAborted();
     const id = carrier.id;
@@ -71,7 +72,7 @@ export async function visitSuppliers(carriers: Carrier[], query: BusSearchReques
         abort = ()=>reject(active.reason);
         active.addEventListener('abort',abort,{once:true});
       });
-      const service = new BusSearchService({id,search:q=>carrier.search(q,active)},true);
+      const service = new BusSearchService({id,search:q=>carrier.search(q,active)},carrier.demo);
       const result = await Promise.race([service.search(query),expired]);
       partial ||= result.status === 'partial';
       const offers = result.departures.map(d=>({...d,reference:id+'~'+d.reference}));

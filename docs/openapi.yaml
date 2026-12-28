@@ -13142,7 +13142,8 @@ paths:
       x-error-codes:
         - BUS_SEARCH_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
-      x-demo-data: Simulated offers only. Country searches use the selected network directory. Offers are for search only.
+      x-demo-data: Country searches include active transport suppliers regardless of is_demo. The demo flag indicates a
+        directory containing simulated suppliers. Offers are for search only.
   /api/public/bus/tickets:
     post:
       operationId: post__api_public_bus_tickets

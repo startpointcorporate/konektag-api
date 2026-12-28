@@ -92,12 +92,13 @@ export const GET:RouteHandler=async ctx=>{
       if (ctx.request.headers.get('accept')?.includes('text/event-stream'))
         return supplierStream(carriers,query,signal);
       const result = await visitSuppliers(carriers,query,signal,()=>{});
-      if (result.unavailable) return unavailable(true);
+      const demo=carriers.some(c=>c.demo);
+      if (result.unavailable) return unavailable(demo);
       const {origin,destination,date,travelers} = query;
-      return Response.json({demo:true,query:{country,origin,destination,date,travelers},
+      return Response.json({demo,query:{country,origin,destination,date,travelers},
         status:result.partial?'partial':result.departures.length?'success':'empty',
         departures:result.departures,warnings:result.partial?['PARTIAL_SUPPLIER']:[]},{headers});
-    } catch { return unavailable(true); }
+    } catch { return unavailable(false); }
   }
   const providers=await providersFor(ctx.clientAddress);
   if (providers && ctx.request.headers.get('accept') === 'text/event-stream') {

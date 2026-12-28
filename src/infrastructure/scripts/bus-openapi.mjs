@@ -71,7 +71,7 @@ export function documentBusSearch(paths) {
       content: { 'application/json': { schema: { type: 'object', required: ['error', 'retryable', 'demo'], properties: { error: { const: 'BUS_SEARCH_UNAVAILABLE' }, retryable: { const: true }, demo: { type: 'boolean' } }, additionalProperties: false } } },
     },
   };
-  operation['x-demo-data'] = 'Simulated offers only. Country searches use the selected network directory. Offers are for search only.';
+  operation['x-demo-data'] = 'Country searches include active transport suppliers regardless of is_demo. The demo flag indicates a directory containing simulated suppliers. Offers are for search only.';
 }
 
 function documentJourney(paths) {
