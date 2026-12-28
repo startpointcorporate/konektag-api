@@ -1,3 +1,4 @@
+import { ticketMessage } from '../../src/infrastructure/adapters/bus/ticket-mail.ts';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -53,18 +54,20 @@ async function network(code:string){
  return openNetwork({route:{site:region.toUpperCase(),residenceCountry:country,paymentCountry:country,
   timezone:konektagTimezones[country],slug:'konektag-'+region},carriers},dir);
 }
-let design=false;
+let design=false, publicWeb=false;
 async function call(op:Parameters<typeof journey>[0],params:Record<string,string>,data?:object,user=owner,status=200){
  const url=new URL('https://api.test/api/public/bus/'+op+'?'+new URLSearchParams(params));
  const request=new Request(url,{method:data?'POST':'GET',headers:{'x-bus-owner':user,'x-bus-account':'1'},
  body:data?JSON.stringify(data):undefined});
- const response=await journey(op,async()=>design?undefined:new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
+ const response=await journey(op,async()=>design||publicWeb?undefined:new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
  const result=await response.json();
  expect(response.status,JSON.stringify(result)).toBe(status);
  return result;
 }
 for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, holds, pays once and issues one ticket per traveller',async()=>{
  design=country==='FR';
+ publicWeb=country==='LB';
+ vi.spyOn(registry,'isPublicRelay').mockResolvedValue(publicWeb);
  vi.spyOn(registry,'isDesignRelay').mockResolvedValue(design);
  const [region,origin,destination,currency,unitPrice]=routes[country];
  const id='demo-'+region+'-bus';
@@ -88,7 +91,7 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  expect(pending.status).toEqual('awaiting_payment');
  const {orderReference}=pending;
  const checkout=new URL(pending.checkoutUrl);
- expect(checkout.hostname).toBe(design?'design.konektag.eu':'dev.konektag.eu');
+ expect(checkout.hostname).toBe(publicWeb?'www.konektag.eu':design?'design.konektag.eu':'dev.konektag.eu');
  const checkoutSession=checkout.searchParams.get('session')!;
  const preview={checkoutSession,confirmPayment:false};
  expect(await call('orders',{country},preview)).toMatchObject({orderReference,currency,amount:unitPrice*2});
@@ -103,7 +106,7 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  for(let i=0;i<2;i++) await call('orders',{country},country==='CG'?{notification,signature}:{checkoutSession,confirmPayment:true});
  const url=new URL('https://api.test/api/public/bus/orders?country='+country);
  const request=new Request(url,{method:'POST',headers:{'x-bus-owner':owner,accept:'application/pdf'},body:JSON.stringify({orderReference})});
- const pdf=await journey('orders',async()=>design?undefined:new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
+ const pdf=await journey('orders',async()=>design||publicWeb?undefined:new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
  expect(pdf.headers.get('content-type')).toBe('application/pdf');
  expect(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString()).toBe('%PDF');
  const confirmed=await call('orders',{}, {country,orderReference});
@@ -124,12 +127,17 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  await call('tickets',{}, {country,token},'b'.repeat(64),403);
  const tickets=await call('tickets',{}, {country,token});
  expect(tickets.tickets).toEqual(confirmed.tickets);
+ const message=ticketMessage(tickets,orderReference,token);
+ expect(message.subject.includes('[TEST]')).toBe(!publicWeb);
+ expect(message.html).toContain(checkout.origin+'/marketplace/bus/billets/');
+ expect(message.html).toContain('ne permettent pas de voyager');
+ expect(localDossier(tickets,orderReference,'fr').bytes.includes(Buffer.from('TEST').toString('hex').toUpperCase())).toBe(!publicWeb);
  expect(localDossier(tickets,orderReference,'fr').bytes.slice(0,4).toString()).toBe('%PDF');
  await call('retry',{}, {country:wrong,holdReference:hold.holdReference},owner,404);
  expect(await call('retry',{}, {country,holdReference:hold.holdReference})).toEqual({emailStatus:'pending'});
 });
 it('rejects duplicate or malformed markets and incomplete price requests',async()=>{
- design=false; vi.restoreAllMocks();
+ design=false; publicWeb=false; vi.restoreAllMocks();
  await call('orders',{country:'FR'},{country:'CG'},owner,400);
  await call('trips',{country:'EUROPE'},undefined,owner,400);
  await call('prices',{},undefined,owner,400);

@@ -178,7 +178,7 @@ export function localDossier(o: BusOrder, reference: string, language: 'fr' | 'e
   const t = tripDetails(o, language);
   const pages = o.tickets.map((ticket, i) => [
     'KONEKTAG   /   BUS         ' + (i + 1) + ' / ' + o.tickets.length,
-    fr ? 'Dossier de voyage · TEST' : 'Travel confirmation · TEST',
+    (fr ? 'Dossier de voyage' : 'Travel confirmation') + (o.publicWeb ? '' : ' · TEST'),
     fr ? 'VOYAGEUR' : 'PASSENGER',
     ticket.passenger,
     o.query.country ? (fr ? 'DÉPART · HEURE LOCALE' : 'DEPARTURE · LOCAL TIME') : fr ? 'DÉPART · HEURE DU CONGO' : 'DEPARTURE · CONGO TIME',

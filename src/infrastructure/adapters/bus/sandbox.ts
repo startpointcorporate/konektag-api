@@ -129,6 +129,7 @@ export class SandboxProvider implements BusProvider {
           return {
             ...booked,
             ...(c.design && { design:true }),
+            ...(c.publicWeb && { publicWeb:true }),
             orderReference: c.id,
             confirmedAt: iso(this.now()),
             tickets,
@@ -317,6 +318,7 @@ export class SandboxProvider implements BusProvider {
         return {
           ...(await this.config()),
           ...(buyer.design && { design:true }),
+          ...(buyer.publicWeb && { publicWeb:true }),
           amount: data.departure.totalPrice,
           currency: data.departure.currency,
           expires: Number(row.expiry),

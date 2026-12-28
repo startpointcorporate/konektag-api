@@ -105,6 +105,7 @@ it('allows verified Web relays for searches only',async()=>{
    const ptr=async()=>['10-42-1-63.'+service+'.'+service+'.svc.cluster.local'];
    const lookup=async()=>[peer];
    expect(await registry.isSearchRelay(peer,ptr,lookup)).toBe(service!=='other');
+   expect(await registry.isPublicRelay(peer,ptr,lookup)).toBe(service==='konektag-web');
    expect(await registry.isDevRelay(peer,ptr,lookup)).toBe(service==='konektag-web-dev');
    expect(await registry.isDesignRelay(peer,ptr,lookup)).toBe(service==='konektag-web-design');
    expect(await registry.isSearchRelay(peer,ptr,async()=>['10.42.1.64'])).toBe(false);
