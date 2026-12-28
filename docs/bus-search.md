@@ -9,7 +9,26 @@ La même API sert les quatre opérations. Le navigateur appelle le relais Web de
 | POST /api/public/bus/orders | Confirme le blocage avec holdReference et passengers. Une répétition retrouve la même commande, même après expiration du blocage confirmé. Aucun paiement. |
 | GET /api/public/bus/trips | Commandes du profil, billets et historique, triés par date d’arrivée. |
 
-## Fournisseurs
+## Recherche séquentielle par pays
+
+Le relais Web DEV transmet le code ISO du marché à `GET /api/public/bus/search?country=FR&origin=Paris&destination=Lyon&date=2099-12-24&travelers=3`. Le dispatcher existant choisit le réseau Frappe. Le filtre country_code sélectionne les fournisseurs du pays demandé sur ce site. Une configuration absente provoque une erreur sans repli vers un autre site.
+
+Les enregistrements Ticket Supplier doivent être de catégorie Transport, actifs et marqués démo. Le filtre de publication des établissements ne s’applique pas. Les transporteurs sont triés par sort_order puis par code. Le connecteur ticket-simulator vérifie la destination HTTPS et les références aux clés avant chaque requête. Seul ce protocole est actuellement autorisé. Un autre protocole demande un adaptateur validé côté serveur.
+
+Avec `Accept: text/event-stream`, les messages JSON arrivent dans cet ordre.
+
+1. `start` fournit les identifiants et libellés, avec sequential à true.
+2. `searching` donne id, index (à partir de 1) et total.
+3. `result` donne id, state et departures. Une erreur ou expiration ne bloque pas la suite.
+4. `done` donne completed, failed, partial et unavailable. Si tous les appels échouent, le flux déjà ouvert indique unavailable. La réponse JSON équivalente utilise HTTP 503.
+
+Le plafond des appels fournisseurs est de 6,5 secondes, dont 2 secondes maximum par appel. L’annulation arrête la boucle. Les prix de groupe restent dans la devise du fournisseur. Les offres par pays servent à la consultation. La réservation classique du Congo reste accessible avec le scénario dédié sans paramètre country.
+
+### Prérequis d’activation
+
+Sur Core, `bash services/ticket-simulator/mount-client.sh` vérifie les neuf références et simule le montage Kubernetes. L’option `--apply` recrée le pod API et demande une fenêtre d’intervention. Le volume projeté en lecture seule contient le certificat de confiance et les entrées api-key et api-secret des neuf fournisseurs. Aucun accès à l’API Kubernetes depuis le conteneur. Vérifier la disponibilité du pod avant de livrer le client DEV. Aucun changement de rôle Frappe nécessaire.
+
+## Recherche historique sans pays
 
 Le registre BusProviders interroge les implémentations de BusProvider en parallèle. Chaque futur connecteur encapsulera l’API dédiée du transporteur et traduira ses disponibilités, ses références, ses blocages et ses billets. Une panne isolée produit une réponse partielle. Toutes les sources indisponibles donnent 503. Le préfixe du fournisseur est conservé dans les références du départ au billet. Les écritures ne sont jamais renvoyées vers un autre fournisseur.
 
