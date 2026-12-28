@@ -65,7 +65,7 @@ it('emits ordered progress and continues after one failure without overlapping c
 });
 it('rejects unsafe URLs and credential substitution before outbound requests',async()=>{
  const post=vi.fn(async()=>offer);
- for(const patch of [{api_url:'https://other.invalid'},{k8s_secret_name:'ticket-demo-cg-bus'},{api_key_name:'../x'},{search_path:'//other.invalid'}]){
+ for(const patch of [{api_url:'http://other.invalid'},{api_url:'https://name@other.invalid'},{api_url:'https://127.0.0.1'},{search_path:'/../different'},{k8s_secret_name:'ticket-demo-cg-bus'},{api_key_name:'../x'},{search_path:'//other.invalid'}]){
   const c=ticketCarriers([{...fixture(1),...patch}],'FR',post);
   expect((await visitSuppliers(c,q,signal,()=>{})).unavailable).toBe(true);
  }
@@ -102,4 +102,18 @@ it('queries active suppliers identically regardless of their Frappe demo flag',a
   expect(result.departures).toHaveLength(flags.length);
   expect(frames[0]).toMatchObject({demo:flags.includes(1)});
  }
+});
+it('uses each configured base URL and search path without a connector or naming convention',async()=>{
+ const {supplierEndpoint}=await import('../../src/infrastructure/adapters/bus/supplier-http.ts');
+ const calls:string[]=[];
+ const carriers=ticketCarriers(['north','south'].map((id,i)=>({
+   ...fixture(i),supplier_code:id,connector_code:'custom',api_url:'https://'+id+'.example.org/api/',
+   k8s_secret_name:'ticket-'+id,search_path:'/routes/'+i,search_method:i?'GET':'POST',
+ })), 'FR',async(s,query)=>{
+   calls.push(s.search_method+' '+supplierEndpoint(s).href);
+   expect(query.country).toBe('FR');
+   return offer;
+ });
+ expect((await visitSuppliers(carriers,q,signal,()=>{})).departures).toHaveLength(2);
+ expect(calls).toEqual(['POST https://north.example.org/api/routes/0','GET https://south.example.org/api/routes/1']);
 });
