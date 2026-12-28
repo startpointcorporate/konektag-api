@@ -1,0 +1,5 @@
+{
+  "cg": {"cities":["Pointe-Noire","Brazzaville"],"zone":"Africa/Brazzaville","duration":510,"currency":"XAF","names":["Congo Express","Trans Congo","Brazza Voyages"],"prices":[15000,17500,14000]},
+  "eu": {"cities":["Paris","Lyon"],"zone":"Europe/Paris","duration":360,"currency":"EUR","names":["EuroBus","Europa Express","Continental Voyages"],"prices":[35,42,30]},
+  "lb": {"cities":["Beyrouth","Tripoli"],"zone":"Asia/Beirut","duration":120,"currency":"LBP","names":["Beirut Express","Cedar Transport","Levant Travel"],"prices":[450000,500000,400000]}
+}
