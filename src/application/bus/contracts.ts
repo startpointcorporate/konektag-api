@@ -50,7 +50,7 @@ export class BusSearchUnavailableError extends Error {
   readonly code = 'BUS_SEARCH_UNAVAILABLE';
 }
 
-export type BusRoute = Omit<BusSearchRequest, 'scenario'>;
+export type BusRoute = Omit<BusSearchRequest, 'scenario'> & { country?: string };
 export interface BusHold {
   holdReference: string;
   expiresAt: string;

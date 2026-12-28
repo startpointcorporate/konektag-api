@@ -70,7 +70,7 @@ export async function downloadPdf(url: URL) {
 export function tripDetails(o: BusOrder, lang: 'fr' | 'en') {
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const time = new Intl.DateTimeFormat(locale, {
-    timeZone: 'Africa/Brazzaville',
+    timeZone: o.query.country==='LB'?'Asia/Beirut':o.query.country==='FR'?'Europe/Paris':'Africa/Brazzaville',
     dateStyle: 'long',
     timeStyle: 'short',
   });
@@ -181,10 +181,10 @@ export function localDossier(o: BusOrder, reference: string, language: 'fr' | 'e
     fr ? 'Dossier de voyage · TEST' : 'Travel confirmation · TEST',
     fr ? 'VOYAGEUR' : 'PASSENGER',
     ticket.passenger,
-    fr ? 'DÉPART · HEURE DU CONGO' : 'DEPARTURE · CONGO TIME',
+    o.query.country ? (fr ? 'DÉPART · HEURE LOCALE' : 'DEPARTURE · LOCAL TIME') : fr ? 'DÉPART · HEURE DU CONGO' : 'DEPARTURE · CONGO TIME',
     t.from,
     t.departure,
-    fr ? 'ARRIVÉE · HEURE DU CONGO' : 'ARRIVAL · CONGO TIME',
+    o.query.country ? (fr ? 'ARRIVÉE · HEURE LOCALE' : 'ARRIVAL · LOCAL TIME') : fr ? 'ARRIVÉE · HEURE DU CONGO' : 'ARRIVAL · CONGO TIME',
     t.to,
     t.arrival,
     fr ? 'TRANSPORTEUR' : 'CARRIER',

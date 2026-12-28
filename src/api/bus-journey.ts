@@ -1,25 +1,49 @@
 import { KonektagSiteError, konektagSiteErrorStatus } from '../application/shared/konektag-site.ts';
 import type { RouteHandler } from './http.ts';
 import { BusFailure, BusSearchUnavailableError } from '../application/bus/contracts.ts';
+import { networkJourney } from '../infrastructure/adapters/bus/network-journey.ts';
 import { providersFor } from '../infrastructure/adapters/bus/registry.ts';
 import { parseRequest, validDate } from './routes/public/bus/search.ts';
 
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'private, no-store' } });
 export function journey(
-  operation: 'holds' | 'orders' | 'trips' | 'tickets' | 'retry',
+  operation: 'prices' | 'holds' | 'orders' | 'trips' | 'tickets' | 'retry',
   resolve = providersFor,
+  network = networkJourney,
 ): RouteHandler {
   return async (ctx) => {
-    const provider = await resolve(ctx.clientAddress);
-    if (!provider) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
+    const legacy = await resolve(ctx.clientAddress);
+    if (!legacy) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
     const owner = ctx.request.headers.get('x-bus-owner') || '';
     if (!/^[0-9a-f]{64}$/.test(owner)) return json({ error: 'UNAUTHENTICATED' }, 401);
+    let scoped: Awaited<ReturnType<typeof networkJourney>> | undefined;
     try {
+      const params=ctx.url.searchParams;
+      const isRead=operation==='trips' || operation==='prices';
+      const data=isRead ? {} : await ctx.request.json().catch(()=>null);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new BusFailure(400,'INVALID_REQUEST');
+      const bodyCountry=Object.hasOwn(data,'country');
+      if (params.getAll('country').length>1 || (bodyCountry && params.has('country')))
+        throw new BusFailure(400,'INVALID_COUNTRY');
+      const raw=bodyCountry ? data.country : params.get('country');
+      if (bodyCountry || params.has('country')) {
+        if (typeof raw!=='string' || !/^[a-z]{2}$/i.test(raw)) throw new BusFailure(400,'INVALID_COUNTRY');
+        scoped=await network(raw.toUpperCase(),ctx.request.signal);
+        delete data.country;
+      }
+      const provider=scoped ?? legacy;
+      if (operation==='prices') {
+        if (!scoped) throw new BusFailure(400,'COUNTRY_REQUIRED');
+        const url=new URL(ctx.url);
+        const references=url.searchParams.getAll('reference');
+        if (references.length!==1 || !references[0]) throw new BusFailure(400,'INVALID_REQUEST');
+        url.searchParams.delete('reference');
+        const q=parseRequest(url);
+        if (q instanceof Response) return q;
+        return json({country:String(raw).toUpperCase(),demo:true,...await scoped.quote(q,references[0])});
+      }
       if (operation === 'trips') return json(await provider.trips(owner, ctx.request.headers.get('x-bus-account') === '1'));
-      const data = await ctx.request.json().catch(() => null);
-      if (!data || typeof data !== 'object' || Array.isArray(data))
-        throw new BusFailure(400, 'INVALID_REQUEST');
       if (operation === 'tickets') {
         if (typeof data.token !== 'string' || Object.keys(data).length !== 1)
           throw new BusFailure(404, 'TICKETS_NOT_FOUND');
@@ -34,6 +58,7 @@ export function journey(
         if (Object.keys(data).length === 1 && typeof data.resumeLink === 'string') {
           if (ctx.request.headers.get('x-bus-account') !== '1' || !/^[a-f0-9]{16}$/.test(data.resumeLink))
             throw new BusFailure(400, 'INVALID_REQUEST');
+          if (scoped) throw new BusFailure(400,'UNSUPPORTED_PAYMENT_MODE');
           provider.rememberPayment?.(owner, data.resumeLink);
           return json({ accepted: true });
         }
@@ -111,6 +136,6 @@ export function journey(
       if (error instanceof BusFailure) return json({ error: error.code }, error.status);
       if (error instanceof BusSearchUnavailableError) return json({ error: error.code }, 503);
       return json({ error: 'BUS_PROVIDER_UNAVAILABLE' }, 503);
-    }
+    } finally { scoped?.close(); }
   };
 }

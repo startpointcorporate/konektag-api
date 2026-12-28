@@ -11,7 +11,7 @@ it('documents every exported REST operation without inventing routes',()=>{
     const operation=spec.paths[r.path][method.toLowerCase()];expect(operation).toBeDefined();ids.push(operation.operationId);
     for(const key of r.keys)expect(operation.parameters).toContainEqual(expect.objectContaining({name:key,in:'path',required:true}));
   }
-  expect(new Set(ids).size).toBe(449);
+  expect(new Set(ids).size).toBe(450);
 });
 
 it('publishes the dedicated bus-search contract and demo scenarios',()=>{
@@ -92,4 +92,17 @@ it('publishes the exact KYC admin contract for the Web',()=>{
   expect(detail.properties.hasIdDocument.type).toBe('boolean');
   expect(paths['/api/admin/kyc'].post.responses['409'].description).toContain('ALREADY_DECIDED');
   expect(paths['/api/admin/kyc/document'].get.responses['200'].content['application/pdf'].schema.format).toBe('binary');
+});
+
+it('declares country on every bus operation, including the read-only price quote',()=>{
+  const {paths}=parse(readFileSync('docs/openapi.yaml','utf8'));
+  for(const name of ['search','prices','trips','orders','tickets','retry','holds']){
+    const method=['search','prices','trips'].includes(name)?'get':'post';
+    const op=paths['/api/public/bus/'+name][method];
+    expect(op.parameters).toContainEqual(expect.objectContaining({name:'country',in:'query',required:name==='prices'}));
+    if(method==='post'){
+      const schema=op.requestBody.content['application/json'].schema;
+      for(const body of schema.oneOf??[schema]) expect(body.properties.country.pattern).toBe('^[A-Za-z]{2}$');
+    }
+  }
 });

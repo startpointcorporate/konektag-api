@@ -7,7 +7,8 @@ import { BusSearchService } from '../../src/application/bus/search-service.ts';
 
 test('supplier isolation, bus contract, inventory and retries',async t=>{
   const db=new DatabaseSync(':memory:');
-  const app=createServer(handler(db,id=>[id,'fixture-'+id],()=>Date.parse('2026-01-01')));
+  let now=Date.parse('2026-01-01');
+  const app=createServer(handler(db,id=>[id,'fixture-'+id],()=>now));
   await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
   t.after(()=>{app.close();db.close()});
   async function call(id,op,body,status=200,as=id,key='booking-1'){
@@ -32,6 +33,14 @@ test('supplier isolation, bus contract, inventory and retries',async t=>{
     await call(id,'search',{...query,date:'2027-02-29'},400);
     await call(id,'search',query,401,'different');
     const req={...query,reference};
+    await call(id,'search',{...query,country:'ZZ'},400);
+    const hold={...req,country:p.country,totalPrice:p.price*3,currency:p.currency,short:true};
+    await call(id,'holds',{...hold,totalPrice:0},409);
+    const blocked=await call(id,'holds',hold,201);
+    assert.deepEqual(await call(id,'holds',hold),blocked);
+    assert.equal((await search(query)).departures[0].availableSeats,p.capacity-3);
+    now+=6000;
+    assert.equal((await search(query)).departures[0].availableSeats,p.capacity);
     const result=await call(id,'bookings',req,201);
     assert.deepEqual(await call(id,'bookings',req),result);
     await call(id,'bookings',{...req,travelers:1},409);

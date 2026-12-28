@@ -37,6 +37,7 @@ export async function openSandboxCheckout(c: Charge, signature: (body: string) =
       currency: c.currency,
       expires: c.expires,
       language: c.language,
+      ...(c.provider !== 'sandbox' && {country:c.contract.providerCountry,supplier:c.provider}),
     }),
   ).toString('base64url');
   return {

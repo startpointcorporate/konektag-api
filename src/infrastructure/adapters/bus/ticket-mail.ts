@@ -23,7 +23,7 @@ export function ticketMessage(
   const fr = language === 'fr';
   const trip = tripDetails(order, language);
   const n = order.tickets.length;
-  const href = 'https://dev.konektag.eu/marketplace/bus/billets/#' + token;
+  const href = 'https://dev.konektag.eu/marketplace/bus/billets/' + (order.query.country ? '?country='+encodeURIComponent(order.query.country) : '') + '#' + token;
   const heading = fr
     ? n === 1
       ? 'Votre billet de bus est confirmé'
@@ -46,7 +46,7 @@ export function ticketMessage(
  <p>${fr ? 'Commande' : 'Order'} <strong>${escape(reference)}</strong><br>${escape(order.departure.carrier)}</p>
  <p>${fr ? 'Départ' : 'Departure'} · <strong>${escape(trip.from)}</strong><br>${trip.departure}</p>
  <p>${fr ? 'Arrivée' : 'Arrival'} · <strong>${escape(trip.to)}</strong><br>${trip.arrival}</p>
- <p>${fr ? 'Heure du Congo' : 'Congo time'}<br>${fr ? 'Nombre de voyageurs : ' : 'Passengers: '}${n}<br>${fr ? 'Total de la commande' : 'Order total'} · <strong>${escape(trip.total)}</strong></p>
+ <p>${order.query.country ? (fr ? 'Heure locale' : 'Local time') : fr ? 'Heure du Congo' : 'Congo time'}<br>${fr ? 'Nombre de voyageurs : ' : 'Passengers: '}${n}<br>${fr ? 'Total de la commande' : 'Order total'} · <strong>${escape(trip.total)}</strong></p>
  <p>${attached}</p>
  <p><a href="${href}" style="display:inline-block;background:#50259a;color:white;border-radius:10px;padding:12px 20px;text-decoration:none">${fr ? 'Voir mes billets' : 'View tickets'}</a></p>
  <p>${fr ? 'Ce lien personnel expire 24 heures après l’arrivée. Ne le transférez pas.' : 'This private link expires 24 hours after arrival. Do not forward it.'}</p>

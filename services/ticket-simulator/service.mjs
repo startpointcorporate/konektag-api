@@ -7,7 +7,7 @@ import networks from './providers.json' with { type: 'json' };
 
 export const suppliers = new Map(Object.entries(networks).flatMap(([region, route]) =>
   ['bus','express','voyages'].map((suffix, index) => [
-    `demo-${region}-${suffix}`, { ...route, index, carrier: route.names[index],
+    `demo-${region}-${suffix}`, { ...route, country: region === 'eu' ? 'FR' : region.toUpperCase(), index, carrier: route.names[index],
       price: route.prices[index], hour: [7,10,14][index], capacity: [8,12,6][index] }
   ])));
 
@@ -27,7 +27,16 @@ export function handler(db, credentials, now = Date.now) {
   db.exec(`CREATE TABLE IF NOT EXISTS reservations(
     supplier TEXT, token TEXT, ref TEXT, seats INTEGER, booking TEXT UNIQUE,
     cancelled INTEGER DEFAULT 0, expires INTEGER, PRIMARY KEY(supplier,token))`);
-  const used = db.prepare('SELECT coalesce(sum(seats),0) n FROM reservations WHERE ref=? AND cancelled=0');
+  db.exec(`CREATE TABLE IF NOT EXISTS holds(
+    supplier TEXT, token TEXT, ref TEXT, seats INTEGER, deadline INTEGER, amount INTEGER,
+    currency TEXT, PRIMARY KEY(supplier,token))`);
+  const used = db.prepare(`SELECT coalesce(sum(seats),0) n FROM (
+    SELECT seats FROM reservations WHERE ref=? AND cancelled=0
+    UNION ALL SELECT seats FROM holds WHERE ref=? AND deadline>?)`);
+  const lock = db.prepare('INSERT INTO holds VALUES (?,?,?,?,?,?,?)');
+  const held = db.prepare('SELECT * FROM holds WHERE supplier=? AND token=?');
+  const release = db.prepare('DELETE FROM holds WHERE supplier=? AND token=?');
+  const clean = db.prepare('DELETE FROM holds WHERE deadline<?');
   const find = db.prepare('SELECT * FROM reservations WHERE supplier=? AND token=?');
   const cancel = db.prepare('UPDATE reservations SET cancelled=1 WHERE supplier=? AND booking=?');
   const insert = db.prepare('INSERT INTO reservations(supplier,token,ref,seats,booking,expires) VALUES(?,?,?,?,?,?)');
@@ -40,7 +49,7 @@ export function handler(db, credentials, now = Date.now) {
     const fail = (status,error) => send(status,{error});
     try {
       if (req.method === 'GET' && req.url === '/health') return send(200,{suppliers:suppliers.size});
-      const match = /^\/([a-z-]+)\/v1\/(search|bookings|cancellations)$/.exec(req.url);
+      const match = /^\/([a-z-]+)\/v1\/(search|holds|bookings|cancellations)$/.exec(req.url);
       if (!match || !suppliers.has(match[1])) return fail(404,'NOT_FOUND');
       const [,id,op] = match, p = suppliers.get(id);
       if (req.method !== 'POST') return fail(405,'POST_REQUIRED');
@@ -57,9 +66,11 @@ export function handler(db, credentials, now = Date.now) {
       let body;
       try { body = JSON.parse(raw); } catch { return fail(400,'INVALID_JSON'); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400,'INVALID_REQUEST');
+      if (body.country !== undefined && body.country !== p.country) return fail(400,'INVALID_COUNTRY');
       const {origin,destination,date,travelers,scenario='success',reference,bookingReference} = body;
       const timestamp = now();
       purge.run(timestamp);
+      clean.run(timestamp-86400000);
       if (op === 'cancellations') {
         if (typeof bookingReference !== 'string' || !cancel.run(id,bookingReference).changes)
           return fail(404,'UNKNOWN_BOOKING');
@@ -68,7 +79,7 @@ export function handler(db, credentials, now = Date.now) {
       if (![origin,destination].every(s => typeof s === 'string' && s.trim() && s.length <= 100)
           || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
           || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date
-          || !Number.isInteger(travelers) || travelers < 1 || travelers > 9
+          || !Number.isInteger(travelers) || travelers < 1 || travelers > 20
           || !['success','partial','empty','unavailable'].includes(scenario))
         return fail(400,'INVALID_REQUEST');
       const cities = p.cities.map(normalize);
@@ -77,7 +88,7 @@ export function handler(db, credentials, now = Date.now) {
       const ref = `${id}:${from}:${date}`;
       const valid = from >= 0 && to >= 0 && from !== to;
       // One replica, synchronous SQLite writes. No await between inventory check and insert.
-      const availableSeats = p.capacity - used.get(ref).n;
+      const availableSeats = p.capacity - used.get(ref,ref,timestamp).n;
       if (op === 'search') {
         if (scenario === 'unavailable') return fail(503,'SUPPLIER_UNAVAILABLE');
         const partial = scenario === 'partial';
@@ -90,12 +101,36 @@ export function handler(db, credentials, now = Date.now) {
       const token = req.headers['idempotency-key'];
       if (!valid || reference !== ref || typeof token !== 'string' || !/^[\w-]{8,100}$/.test(token))
         return fail(400,'INVALID_BOOKING');
+      const amount = travelers*p.price;
+      if (op === 'holds') {
+        if (body.totalPrice !== amount || body.currency !== p.currency) return fail(409,'PRICE_CHANGED');
+        const prior = held.get(id,token);
+        if (prior && (prior.ref!==ref || prior.seats!==travelers)) return fail(409,'KEY_REUSED');
+        if (!prior && (start<=timestamp || availableSeats<travelers)) return fail(409,'UNAVAILABLE');
+        const deadline = prior?.deadline ?? Math.min(start,timestamp+(body.short===true ? 5000 : 600000));
+        if (!prior) lock.run(id,token,ref,travelers,deadline,amount,p.currency);
+        return send(prior ? 200 : 201,{reference:ref,expiresAt:new Date(deadline).toISOString(),
+          totalPrice:amount,currency:p.currency,holdReference:token});
+      }
       const old = find.get(id,token);
       if (old && (old.ref !== ref || old.seats !== travelers)) return fail(409,'KEY_REUSED');
-      if (!old && (start <= timestamp || availableSeats < travelers)) return fail(409,'UNAVAILABLE');
+      const block = typeof body.holdReference==='string' ? held.get(id,body.holdReference) : undefined;
+      if (!old && body.holdReference !== undefined && (!block || block.ref!==ref ||
+          block.seats!==travelers || block.amount!==body.totalPrice || block.currency!==body.currency ||
+          amount!==block.amount || p.currency!==block.currency)) return fail(409,'INVALID_HOLD');
+      const reserved = block && block.deadline>timestamp;
+      if (!old && !reserved && (start <= timestamp || availableSeats < travelers)) return fail(409,'UNAVAILABLE');
       const booking = old?.booking ?? 'DEMO-' + randomUUID();
-      if (!old) insert.run(id,token,ref,travelers,booking,end + 86400000);
+      if (!old) {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          if (block) release.run(id,body.holdReference);
+          insert.run(id,token,ref,travelers,booking,end + 86400000);
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+      }
       return send(old ? 200 : 201,{bookingReference:booking,reference:ref,
+        tickets:old?.cancelled ? [] : Array.from({length:travelers},(_,i)=>booking+'-'+(i+1)),
         status:old?.cancelled ? 'cancelled' : 'confirmed',currency:p.currency,totalPrice:p.price*travelers});
     } catch { return fail(500,'SIMULATOR_ERROR'); }
   };

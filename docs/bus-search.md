@@ -5,6 +5,7 @@ La même API sert les quatre opérations. Le navigateur appelle le relais Web de
 | Opération | Rôle |
 | --- | --- |
 | GET /api/public/bus/search | Recherche agrégée par origine, destination, date et nombre de voyageurs. Les prix couvrent le groupe. |
+| GET /api/public/bus/prices | Relit le tarif et la disponibilité du départ avec country, reference et les critères de recherche. |
 | POST /api/public/bus/holds | Reprend les critères et la référence opaque du départ. Le fournisseur relit le tarif et vérifie les places dans une transaction. |
 | POST /api/public/bus/orders | Confirme le blocage avec holdReference et passengers. Une répétition retrouve la même commande, même après expiration du blocage confirmé. Aucun paiement. |
 | GET /api/public/bus/trips | Commandes du profil, billets et historique, triés par date d’arrivée. |
@@ -22,9 +23,17 @@ Avec `Accept: text/event-stream`, les messages JSON arrivent dans cet ordre.
 3. `result` donne id, state et departures. Une erreur ou expiration ne bloque pas la suite.
 4. `done` donne completed, failed, partial et unavailable. Si tous les appels échouent, le flux déjà ouvert indique unavailable. La réponse JSON équivalente utilise HTTP 503.
 
-Le plafond des appels fournisseurs est de 6,5 secondes, dont 2 secondes maximum par appel. L’annulation arrête la boucle. Les prix de groupe restent dans la devise du fournisseur. Les offres par pays servent à la consultation. La réservation classique du Congo reste accessible avec le scénario dédié sans paramètre country.
+Le plafond des appels fournisseurs est de 6,5 secondes, dont 2 secondes maximum par appel. L’annulation arrête la boucle. Les prix de groupe restent dans la devise du fournisseur. La réservation classique du Congo reste accessible avec le scénario dédié sans paramètre country.
+
+### Parcours par pays sur DEV
+
+Conserver le même code ISO (CG, FR ou LB) de la recherche au billet. Envoyer `country` une seule fois dans la query ou, pour un POST, dans le corps JSON. Cette règle couvre search, prices, holds, orders (y compris notification et renouvellement), trips, tickets et retry. Le relais authentifié conserve X-Bus-Owner après la recherche. Une référence hors réseau est refusée. Le prix est relu dans la devise du fournisseur avant le blocage. Le paiement simulé signé déclenche la commande fournisseur avec une clé d’idempotence et un billet par voyageur. Les données locales sont séparées par pays, site et fournisseur. Aucun règlement réel ni écriture comptable pour ce parcours.
+
+Le dispatcher vérifie le routage à chaque requête. Chaque processus garde l’annuaire Ticket Supplier en mémoire 60 secondes par site et pays, sans prolongation à la lecture. Une modification Frappe peut prendre ce délai pour devenir visible. Les lectures simultanées sont regroupées. Après expiration, un échec ne permet pas de réutiliser l’ancien annuaire. Les erreurs et listes vides ne sont pas conservées. Les secrets, prix, places et billets restent exclus de ce cache.
 
 ### Prérequis d’activation
+
+Installer la version du simulateur avec /v1/holds après contrôle du stock temporaire. Pour les reprises en arrière-plan, les workers booking et confirmation nécessitent BUS_NETWORK_WORKER=1, le volume partagé et les accès correspondant à leur rôle. Avant ouverture du parcours Web, vérifier les reprises et la transmission du pays jusque dans le retour de paiement simulé.
 
 Sur Core, `bash services/ticket-simulator/mount-client.sh` vérifie les neuf références et simule le montage Kubernetes. L’option `--apply` recrée le pod API et demande une fenêtre d’intervention. Le volume projeté en lecture seule contient le certificat de confiance et les entrées api-key et api-secret des neuf fournisseurs. Aucun accès à l’API Kubernetes depuis le conteneur. Vérifier la disponibilité du pod avant de livrer le client DEV. Aucun changement de rôle Frappe nécessaire.
 

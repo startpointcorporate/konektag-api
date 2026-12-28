@@ -1,3 +1,4 @@
+import { processNetworkJourneys } from '../adapters/bus/network-journey.ts';
 import { SandboxProvider } from '../adapters/bus/sandbox.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -66,6 +67,16 @@ if (['blocked', 'retry-projection', 'projection-history'].includes(role)) {
 } else {
   if (role !== 'confirmation' && role !== 'booking') throw Error('INVALID_ROLE');
   const worker = new SandboxProvider(path);
+  if (process.env.BUS_NETWORK_WORKER === '1') {
+    const networkRole = role;
+    void (async () => {
+      for (;;) {
+        try { await processNetworkJourneys(networkRole); }
+        catch { console.warn('Network worker cycle deferred'); }
+        await sleep(15000);
+      }
+    })();
+  }
   for (;;) {
     try {
       if (role === 'confirmation') await worker.deliverPending();
