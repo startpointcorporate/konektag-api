@@ -4,7 +4,8 @@ import { BusFailure, BusSearchUnavailableError } from '../application/bus/contra
 import { networkJourney } from '../infrastructure/adapters/bus/network-journey.ts';
 import { checkoutReceipt } from '../infrastructure/adapters/bus/payments.ts';
 import { localDossier } from '../infrastructure/adapters/bus/dossier.ts';
-import { isDesignRelay, providersFor } from '../infrastructure/adapters/bus/registry.ts';
+import { bookingOrigin } from '../application/bus/web-origin.ts';
+import { isPublicRelay, isDesignRelay, providersFor } from '../infrastructure/adapters/bus/registry.ts';
 import { parseRequest, validDate } from './routes/public/bus/search.ts';
 
 const json = (value: unknown, status = 200) =>
@@ -17,7 +18,8 @@ export function journey(
   return async (ctx) => {
     const legacy = await resolve(ctx.clientAddress);
     const design = !legacy && await isDesignRelay(ctx.clientAddress);
-    if (!legacy && !design) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
+    const publicWeb = !legacy && !design && await isPublicRelay(ctx.clientAddress);
+    if (!legacy && !design && !publicWeb) return json({ error: 'BUS_SEARCH_UNAVAILABLE' }, 503);
     const owner = ctx.request.headers.get('x-bus-owner') || '';
     if (!/^[0-9a-f]{64}$/.test(owner)) return json({ error: 'UNAUTHENTICATED' }, 401);
     let scoped: Awaited<ReturnType<typeof networkJourney>> | undefined;
@@ -74,7 +76,7 @@ export function journey(
           if (!('tickets' in order) && order.status==='awaiting_payment') {
             if (!order.checkoutUrl) throw Error('MISMATCH');
             const checkout=new URL(order.checkoutUrl);
-            if (checkout.origin!==(design?'https://design.konektag.eu':'https://dev.konektag.eu') ||
+            if (checkout.origin!==bookingOrigin({design,publicWeb}) ||
                 checkout.searchParams.get('session')!==data.checkoutSession) throw Error('MISMATCH');
             if (data.confirmPayment) await scoped.webhook(receipt.body,receipt.sign());
           }
@@ -124,6 +126,7 @@ export function journey(
             passengers.map((n: string) => n.trim()),
             {
               ...(design && {design:true}),
+              ...(publicWeb && {publicWeb:true}),
               email,
               account,
               language: ctx.request.headers.get('x-bus-language') === 'en' ? 'en' : 'fr',

@@ -11,7 +11,7 @@ export type Policy = {
   contract: { providerCountry: string; site: string; company: string };
 };
 export type Charge = Policy & {
-  design?: boolean;
+  publicWeb?: boolean; design?: boolean;
   id: string;
   provider: string;
   hold: string;

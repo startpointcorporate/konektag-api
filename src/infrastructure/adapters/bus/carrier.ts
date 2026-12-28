@@ -1,3 +1,4 @@
+import { bookingOrigin } from '../../../application/bus/web-origin.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { BusHold } from '../../../application/bus/contracts.ts';
 import type { Charge } from '../../../application/booking/engine.ts';
@@ -42,7 +43,7 @@ export async function openSandboxCheckout(c: Charge, signature: (body: string) =
   return {
     key: c.id,
     url:
-      (c.design ? 'https://design.konektag.eu' : 'https://dev.konektag.eu') +
+      bookingOrigin(c) +
       '/api/public/bus/sandbox/?' + (c.provider !== 'sandbox' ? 'country='+c.contract.providerCountry+'&' : '') +
       'session=' + data + '.' + signature('checkout:' + data),
   };

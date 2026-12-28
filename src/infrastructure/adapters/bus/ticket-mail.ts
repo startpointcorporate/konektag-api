@@ -1,3 +1,4 @@
+import { bookingOrigin } from '../../../application/bus/web-origin.ts';
 import { carrierUrl, downloadPdf, localDossier, tripDetails, type CarrierDocument } from './dossier.ts';
 import { ConfirmationService } from '../../../application/booking/confirmation.ts';
 import { createHash, randomBytes } from 'node:crypto';
@@ -23,8 +24,8 @@ export function ticketMessage(
   const fr = language === 'fr';
   const trip = tripDetails(order, language);
   const n = order.tickets.length;
-  const href = (order.design ? 'https://design.konektag.eu' : 'https://dev.konektag.eu') + '/marketplace/bus/billets/' + (order.query.country ? '?country='+encodeURIComponent(order.query.country) : '') + '#' + token;
-  const heading = fr
+  const href = bookingOrigin(order) + '/marketplace/bus/billets/' + (order.query.country ? '?country='+encodeURIComponent(order.query.country) : '') + '#' + token;
+  const heading = order.publicWeb ? (fr ? 'Votre simulation de voyage' : 'Your travel simulation') : fr
     ? n === 1
       ? 'Votre billet de bus est confirmé'
       : 'Vos billets de bus sont confirmés'
@@ -39,9 +40,9 @@ export function ticketMessage(
       ? 'Votre dossier de voyage est en pièce jointe.'
       : 'Your travel documents are attached.';
   return {
-    subject: '[TEST] Konektag · ' + heading + ' · ' + reference,
+    subject: (order.publicWeb ? '' : '[TEST] ') + 'Konektag · ' + heading + ' · ' + reference,
     html: `<div lang="${language}" style="max-width:560px;margin:16px auto;font:16px/1.6 Arial;color:#241743">
- <strong style="color:#5630a8">KONEKTAG · BUS · TEST</strong>
+ <strong style="color:#5630a8">KONEKTAG · BUS${order.publicWeb ? '' : ' · TEST'}</strong>
  <h1 style="font-size:23px">${heading}</h1>
  <p>${fr ? 'Commande' : 'Order'} <strong>${escape(reference)}</strong><br>${escape(order.departure.carrier)}</p>
  <p>${fr ? 'Départ' : 'Departure'} · <strong>${escape(trip.from)}</strong><br>${trip.departure}</p>
@@ -50,7 +51,7 @@ export function ticketMessage(
  <p>${attached}</p>
  <p><a href="${href}" style="display:inline-block;background:#50259a;color:white;border-radius:10px;padding:12px 20px;text-decoration:none">${fr ? 'Voir mes billets' : 'View tickets'}</a></p>
  <p>${fr ? 'Ce lien personnel expire 24 heures après l’arrivée. Ne le transférez pas.' : 'This private link expires 24 hours after arrival. Do not forward it.'}</p>
- <small>${fr ? 'Paiement de test. Ces billets ne permettent pas de voyager.' : 'Test payment. These tickets are not valid for travel.'}</small></div>`,
+ <small>${order.publicWeb ? (fr ? 'Aucun débit réel. Ces billets ne permettent pas de voyager.' : 'No real charge. These tickets are not valid for travel.') : fr ? 'Paiement de test. Ces billets ne permettent pas de voyager.' : 'Test payment. These tickets are not valid for travel.'}</small></div>`,
   };
 }
 export class TicketMail {
