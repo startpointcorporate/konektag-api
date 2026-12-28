@@ -12539,8 +12539,8 @@ paths:
         - name: country
           in: query
           required: false
-          description: ISO 3166-1 alpha-2 market. Selects ordered Ticket Supplier search on the internal DEV relay. Omit for
-            legacy sandbox.
+          description: ISO 3166-1 alpha-2 market. Selects ordered Ticket Supplier search on the internal DEV, DESIGN and
+            production Web relays. Omit for legacy sandbox.
           schema:
             type: string
             pattern: ^[A-Za-z]{2}$
@@ -12906,7 +12906,7 @@ paths:
       x-error-codes:
         - BUS_SEARCH_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
-      x-demo-data: DEV simulators only. Country searches use the selected network directory. Offers are for search only.
+      x-demo-data: Simulated offers only. Country searches use the selected network directory. Offers are for search only.
   /api/public/bus/tickets:
     post:
       operationId: post__api_public_bus_tickets

@@ -6,12 +6,22 @@ import { mkdirSync } from 'node:fs';
 
 // Use only the immediate TCP peer reported by the HTTP server. The external
 // ingress, browser headers and query parameters cannot select a sandbox.
-export async function isDevRelay(peer: string, ptr = reverse, addresses = resolve4) {
+const devService = 'konektag-web-dev';
+const webServices = [devService, 'konektag-web-design', 'konektag-web'];
+export function isDevRelay(peer: string, ptr = reverse, addresses: (host:string)=>Promise<string[]> = resolve4) {
+  return matchesRelay(peer,[devService],ptr,addresses);
+}
+export function isSearchRelay(peer: string, ptr = reverse, addresses: (host:string)=>Promise<string[]> = resolve4) {
+  return matchesRelay(peer,webServices,ptr,addresses);
+}
+async function matchesRelay(peer:string, services:string[], ptr:typeof reverse, addresses:(host:string)=>Promise<string[]>) {
   const ip = (peer || '').replace(/^::ffff:/, '');
   if (!/^10\.42\.\d{1,3}\.\d{1,3}$/.test(ip)) return false;
-  const name = ip.replaceAll('.', '-') + '.konektag-web-dev.konektag-web-dev.svc.cluster.local';
+  const names = services.map(service => ip.replaceAll('.', '-') + '.' + service + '.' + service + '.svc.cluster.local');
   try {
-    return (await ptr(ip)).includes(name) && (await addresses(name)).includes(ip);
+    const records = await ptr(ip);
+    const name = names.find(candidate => records.includes(candidate));
+    return !!name && (await addresses(name)).includes(ip);
   } catch {
     return false;
   }
