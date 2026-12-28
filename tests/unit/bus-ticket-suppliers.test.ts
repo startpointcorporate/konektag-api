@@ -35,7 +35,7 @@ it('resolves the selected network and requests only eligible transport suppliers
  expect(url.hostname).toBe('europe.test');
  expect(JSON.parse(url.searchParams.get('filters')!)).toEqual([['enabled','=',1],['is_demo','=',1],['ticket_category','=','Transport'],['country_code','=','FR']]);
 });
-it('refuses duplicate countries, invalid input and non-DEV peers',async()=>{
+it('refuses duplicate countries, invalid input and non-Web peers',async()=>{
  expect((await call('FR&country=CG')).status).toBe(400);
  expect((await call('EUROPE')).status).toBe(400);
  expect((await call('FR')).status).toBe(503);
@@ -49,7 +49,7 @@ it('emits ordered progress and continues after one failure without overlapping c
   if(s.sort_order===2) throw Error('private');
   return offer;
  });
- vi.spyOn(registry,'isDevRelay').mockResolvedValue(true);
+ vi.spyOn(registry,'isSearchRelay').mockResolvedValue(true);
  const list=vi.spyOn(suppliers,'discoverSuppliers').mockResolvedValue(carriers);
  const res=await call('fr');
  expect(list).toHaveBeenCalledWith('FR',expect.any(AbortSignal));
@@ -83,4 +83,14 @@ it('times out a supplier and stops on stream cancellation',async()=>{
  await reader.read();await reader.cancel();
  await new Promise(resolve=>setTimeout(resolve,10));
  expect(post).toHaveBeenCalledTimes(1);
+});
+it('allows verified Web relays for searches only',async()=>{
+ const peer='10.42.1.63';
+ for(const service of ['konektag-web','konektag-web-design','konektag-web-dev','other']){
+   const ptr=async()=>['10-42-1-63.'+service+'.'+service+'.svc.cluster.local'];
+   const lookup=async()=>[peer];
+   expect(await registry.isSearchRelay(peer,ptr,lookup)).toBe(service!=='other');
+   expect(await registry.isDevRelay(peer,ptr,lookup)).toBe(service==='konektag-web-dev');
+   expect(await registry.isSearchRelay(peer,ptr,async()=>['10.42.1.64'])).toBe(false);
+ }
 });
