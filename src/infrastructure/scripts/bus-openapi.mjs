@@ -38,7 +38,7 @@ export function documentBusSearch(paths) {
   operation.security = [];
   operation['x-error-codes'] = ['BUS_SEARCH_UNAVAILABLE'];
   operation.parameters = [
-    { name: 'country', in: 'query', required: false, description: 'ISO 3166-1 alpha-2 market. Selects ordered Ticket Supplier search on the internal DEV relay. Omit for legacy sandbox.', schema: { type: 'string', pattern: '^[A-Za-z]{2}$' } },
+    { name: 'country', in: 'query', required: false, description: 'ISO 3166-1 alpha-2 market. Selects ordered Ticket Supplier search on the internal DEV, DESIGN and production Web relays. Omit for legacy sandbox.', schema: { type: 'string', pattern: '^[A-Za-z]{2}$' } },
     { name: 'origin', in: 'query', required: true, schema: copy(city) },
     { name: 'destination', in: 'query', required: true, schema: copy(city) },
     { name: 'date', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
@@ -71,7 +71,7 @@ export function documentBusSearch(paths) {
       content: { 'application/json': { schema: { type: 'object', required: ['error', 'retryable', 'demo'], properties: { error: { const: 'BUS_SEARCH_UNAVAILABLE' }, retryable: { const: true }, demo: { type: 'boolean' } }, additionalProperties: false } } },
     },
   };
-  operation['x-demo-data'] = 'DEV simulators only. Country searches use the selected network directory. Offers are for search only.';
+  operation['x-demo-data'] = 'Simulated offers only. Country searches use the selected network directory. Offers are for search only.';
 }
 
 function documentJourney(paths) {

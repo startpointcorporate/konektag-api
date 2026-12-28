@@ -12,7 +12,7 @@ La même API sert les quatre opérations. Le navigateur appelle le relais Web de
 
 ## Recherche séquentielle par pays
 
-Le relais Web DEV transmet le code ISO du marché à `GET /api/public/bus/search?country=FR&origin=Paris&destination=Lyon&date=2099-12-24&travelers=3`. Le dispatcher existant choisit le réseau Frappe. Le filtre country_code sélectionne les fournisseurs du pays demandé sur ce site. Une configuration absente provoque une erreur sans repli vers un autre site.
+Les relais Web DEV, DESIGN et production transmettent le code ISO du marché à `GET /api/public/bus/search?country=FR&origin=Paris&destination=Lyon&date=2099-12-24&travelers=3`. Le dispatcher existant choisit le réseau Frappe. Le filtre country_code sélectionne les fournisseurs du pays demandé sur ce site. Une configuration absente provoque une erreur sans repli vers un autre site.
 
 Les enregistrements Ticket Supplier doivent être de catégorie Transport, actifs et marqués démo. Le filtre de publication des établissements ne s’applique pas. Les transporteurs sont triés par sort_order puis par code. Le connecteur ticket-simulator vérifie la destination HTTPS et les références aux clés avant chaque requête. Seul ce protocole est actuellement autorisé. Un autre protocole demande un adaptateur validé côté serveur.
 

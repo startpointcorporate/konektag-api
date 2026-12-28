@@ -73,7 +73,7 @@ export function createBusSearchHandler(service?: BusSearchService): RouteHandler
 }
 
 import { discoverSuppliers } from '../../../../infrastructure/adapters/bus/ticket-suppliers.ts';
-import { isDevRelay } from '../../../../infrastructure/adapters/bus/registry.ts';
+import { isSearchRelay } from '../../../../infrastructure/adapters/bus/registry.ts';
 import { providersFor } from '../../../../infrastructure/adapters/bus/registry.ts';
 export const GET:RouteHandler=async ctx=>{
   if (ctx.url.searchParams.has('country')) {
@@ -83,7 +83,7 @@ export const GET:RouteHandler=async ctx=>{
     const headers = {'Cache-Control':'private, no-store', Vary:'Accept'};
     const unavailable = (demo:boolean) => Response.json({error:'BUS_SEARCH_UNAVAILABLE',retryable:true,demo},
       {status:503,headers});
-    if (!(await isDevRelay(ctx.clientAddress))) return unavailable(false);
+    if (!(await isSearchRelay(ctx.clientAddress))) return unavailable(false);
     const signal = ctx.request.signal;
     try {
       const lookup = AbortSignal.any([signal,AbortSignal.timeout(2500)]);
