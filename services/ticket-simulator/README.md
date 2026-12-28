@@ -12,7 +12,10 @@ Le service de test HTTPS est indépendant de l’API publique. Le registre BusPr
 
 Utiliser la base `https://ticket-simulator.konektag-api.svc.cluster.local/{supplier_code}` de la fiche Ticket Supplier. Pour les trois POST JSON, envoyer les en-têtes X-API-Key et X-API-Secret depuis les entrées api-key et api-secret du Secret ticket-{supplier_code}, sans saut de ligne final. Vérifier la connexion TLS avec le certificat ca.crt du ConfigMap ticket-simulator-trust. Limiter le futur client aux hôtes et références autorisés.
 
-- POST /v1/search accepte origin, destination, date (AAAA-MM-JJ), travelers (1 à 9) et scenario facultatif (success, partial, empty, unavailable). La réponse reprend BusProviderResult avec des heures ISO UTC. Chaque compagnie propose un départ quotidien par sens.
+- POST /v1/search accepte origin, destination, date (AAAA-MM-JJ), travelers (1 à 20) et scenario facultatif (success, partial, empty, unavailable). La réponse reprend BusProviderResult avec des heures ISO UTC. Chaque compagnie propose un départ quotidien par sens.
+- Le champ country doit correspondre au réseau du fournisseur (CG, FR ou LB). Les anciens appels sans pays restent compatibles.
+- POST /v1/holds bloque les places pour dix minutes maximum avec les critères de recherche, reference, totalPrice, currency et Idempotency-Key. Le mode short limite le blocage à cinq secondes. Le stock est revérifié si le paiement arrive après expiration.
+- POST /v1/bookings avec holdReference, totalPrice et currency confirme le blocage et retourne un identifiant par billet. Utiliser une clé d’idempotence stable par paiement.
 - POST /v1/bookings reprend ces critères et la reference reçue. Fournir Idempotency-Key (8 à 100 caractères alphanumériques, tirets et tirets bas). La confirmation immédiate renvoie bookingReference et totalPrice. Un nouvel essai avec la même clé et les mêmes critères retrouve la commande. Un conflit renvoie 409.
 - POST /v1/cancellations accepte bookingReference et restaure le stock une seule fois.
 - GET /health à la racine indique le nombre de fournisseurs.

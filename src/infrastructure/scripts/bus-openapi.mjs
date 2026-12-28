@@ -81,7 +81,8 @@ function documentJourney(paths) {
   const instant={type:'string',format:'date-time'};
   const object=(properties, required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
   const list=items=>({type:'array',items});
-  const hold=object({holdReference:string,expiresAt:instant,query,departure});
+  const country={type:'string',pattern:'^[A-Za-z]{2}$',description:'Search market. Use the same country for every supplier operation. Omit only for the historical sandbox.'};
+  const hold=object({holdReference:string,expiresAt:instant,query:{...query,properties:{...query.properties,country}},departure});
   const ticket=object({reference:string,passenger:string});
   const delivery={type:'string',enum:['pending','sent','failed']};
   const fields={...hold.properties,orderReference:string,confirmedAt:instant,tickets:list(ticket)};
@@ -91,9 +92,12 @@ function documentJourney(paths) {
     const op=paths['/api/public/bus/'+name][method];
     op.tags=['bus'];
     op.summary=summary;
-    op.description=description+' Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Link Pay debits the shared Points K balance on confirmation. Tickets are simulated.';
+    op.description=description+' Only the internal Web Dev relay may access the sandbox. Caller identity is derived from the server session. Legacy Link Pay only debits the shared Points K balance on confirmation. Tickets are simulated.';
     op.security=[];
     op.parameters=[{name:'X-Bus-Owner',in:'header',required:true,description:'Opaque session or account scope supplied by the trusted relay only.',schema:{type:'string',pattern:'^[a-f0-9]{64}$'}}];
+    op.parameters.push({name:'country',in:'query',required:name==='prices',schema:country});
+    if (input) for (const body of input.oneOf ?? [input]) body.properties.country=country;
+    op.description+=' Supply country once in the query, or in the body for POST requests. Country-specific checkouts use simulated supplier payment and never debit Points K.';
     if(input)op.requestBody={required:true,content:content(input)};
     else delete op.requestBody;
     op.responses={[success]:{description:summary,content:content(output)}};
@@ -101,6 +105,11 @@ function documentJourney(paths) {
       op.responses[status]={description:label,content:content({type:'object',required:['error'],properties:{error:string}})};
     op['x-response-schema-scope']='Dedicated bus provider contract';
   }
+  describe('prices','get','Recheck a supplier price','Retrieve the current unit and group price for one departure without holding seats.',null,
+    object({...departure.properties,country,demo:{const:true},unitPrice:{type:'integer',minimum:0}},[...departure.required,'country','demo','unitPrice']),200,
+    {400:'Invalid selection',404:'Unknown departure',409:'Insufficient seats'});
+  const priceOp=paths['/api/public/bus/prices'].get;
+  for (const [name,schema] of Object.entries({...query.properties,reference:string})) priceOp.parameters.push({name,in:'query',required:true,schema});
   describe('holds','post','Hold seats','Select an opaque search reference. The provider rechecks available seats and calculates the group total. The carrier sets expiresAt at reservation time, no later than departure. Existing deadlines are fixed. Sandbox defaults are 10 min for Équateur Express and 15 min for Fleuve Voyages. The sandbox short test caps the duration at 5 s.',
     {oneOf:[object({renewOrderReference:string,date:{type:'string',format:'date',description:'A new date is required after departure. Same carrier and local time, subject to availability.'}},['renewOrderReference']),object({...query.properties,reference:string,short:{type:'boolean',default:false},scenario:{type:'string',enum:['success','partial','empty','unavailable']}},[...query.required,'reference'])]},object({...hold.properties,passengers:list(string)},hold.required),201,{400:'Invalid selection',404:'Unknown departure',409:'INSUFFICIENT_SEATS'});
   paths['/api/public/bus/holds'].post.parameters.push({name:'X-Bus-Account',in:'header',required:false,schema:{type:'string',enum:['1']},description:'Required for renewal. Original account only, for a future departure within the retention window of 24 hours of expiry. Returns refreshed prices and passenger names for review.'});

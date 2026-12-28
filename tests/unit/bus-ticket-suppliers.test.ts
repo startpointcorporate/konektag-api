@@ -5,7 +5,7 @@ import { GET } from '../../src/api/routes/public/bus/search.ts';
 import * as registry from '../../src/infrastructure/adapters/bus/registry.ts';
 import * as suppliers from '../../src/infrastructure/adapters/bus/ticket-suppliers.ts';
 
-vi.mock('../../src/infrastructure/database/pool.ts',()=>({default:{query: async (_sql:string,[code]:string[])=>({rows:[{payment_country:code}]})}}));
+import * as sites from '../../src/application/shared/konektag-site.ts';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals()});
 const q={origin:'Paris',destination:'Lyon',date:'2099-01-01',travelers:2,scenario:'success' as const};
 const base='https://ticket-simulator.konektag-api.svc.cluster.local';
@@ -30,7 +30,22 @@ it('resolves the selected network and requests only eligible transport suppliers
  vi.stubEnv('MARKETPLACE_FRAPPE_EUROPE_API_SECRET','fixture');
  const fetcher=vi.fn(async(_url:URL)=>Response.json({data:[fixture(1)]}));
  vi.stubGlobal('fetch',fetcher);
+ const resolve=sites.resolveKonektagSite;
+ vi.spyOn(sites,'resolveKonektagSite').mockImplementation(code=>resolve(code,{database:{query:async()=>({rows:[{payment_country:code}]})}}));
+ const now=vi.spyOn(Date,'now').mockReturnValue(10000);
+ const [first,second]=await Promise.all([discoverSuppliers('FR',signal),suppliers.supplierDirectory('FR',signal)]);
+ expect(first).toHaveLength(1);
+ expect(second.carriers).toHaveLength(1);
+ now.mockReturnValue(69999);
  expect(await discoverSuppliers('FR',signal)).toHaveLength(1);
+ expect(fetcher).toHaveBeenCalledTimes(1);
+ now.mockReturnValue(70000);
+ fetcher.mockRejectedValueOnce(Error('offline'));
+ await expect(discoverSuppliers('FR',signal)).rejects.toThrow();
+ fetcher.mockResolvedValueOnce(Response.json({data:[]}));
+ expect(await discoverSuppliers('FR',signal)).toEqual([]);
+ expect(await discoverSuppliers('FR',signal)).toHaveLength(1);
+ expect(fetcher).toHaveBeenCalledTimes(4);
  const url=fetcher.mock.calls[0][0];
  expect(url.hostname).toBe('europe.test');
  expect(JSON.parse(url.searchParams.get('filters')!)).toEqual([['enabled','=',1],['ticket_category','=','Transport'],['country_code','=','FR']]);
@@ -111,7 +126,7 @@ it('uses each configured base URL and search path without a connector or naming 
    k8s_secret_name:'ticket-'+id,search_path:'/routes/'+i,search_method:i?'GET':'POST',
  })), 'FR',async(s,query)=>{
    calls.push(s.search_method+' '+supplierEndpoint(s).href);
-   expect(query.country).toBe('FR');
+   expect((query as {country:string}).country).toBe('FR');
    return offer;
  });
  expect((await visitSuppliers(carriers,q,signal,()=>{})).departures).toHaveLength(2);

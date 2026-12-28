@@ -1,3 +1,4 @@
+import type { TicketCarrier } from './ticket-suppliers.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Carrier } from '../../../application/bus/progress.ts';
 import { sandboxDocument, type CarrierDocument } from './dossier.ts';
@@ -28,13 +29,13 @@ import {
 function paymentDescription({ query, departure }: BusHold, language: Buyer['language']) {
   const en = language === 'en';
   const date = new Intl.DateTimeFormat(en ? 'en-GB' : 'fr-FR', {
-    dateStyle: 'long', timeStyle: 'short', timeZone: 'Africa/Brazzaville',
+    dateStyle: 'long', timeStyle: 'short', timeZone: query.country==='FR'?'Europe/Paris':query.country==='LB'?'Asia/Beirut':'Africa/Brazzaville',
   }).format(new Date(departure.departureTime));
   const city = (name: string) => name.toLowerCase().replace(/(^|-)\p{L}/gu, part => part.toUpperCase());
   const travelers = (en ? 'traveller' : 'voyageur') + (query.travelers > 1 ? 's' : '');
   return [
     city(query.origin) + ' → ' + city(query.destination),
-    date + (en ? ' (Congo time)' : ' (heure du Congo)'),
+    date + (query.country ? ' ('+query.country+')' : en ? ' (Congo time)' : ' (heure du Congo)'),
     query.travelers + ' ' + travelers,
     departure.carrier,
   ].join(' · ');
@@ -46,7 +47,7 @@ const inventory = (q: BusSearchRequest, departure: string) =>
   q.origin.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() + ':' + departure;
 
 export class SandboxProvider implements BusProvider {
-  readonly id = 'sandbox';
+  get id() { return this.remote?.carrier.id ?? 'sandbox'; }
   private readonly timetable = new DemoBusSearchProvider();
   private readonly paymentMail: PaymentMail;
   private readonly mail: TicketMail;
@@ -71,6 +72,7 @@ export class SandboxProvider implements BusProvider {
       Number(this.db.prepare('SELECT paid FROM purchases WHERE id=?').get(c.id)!.paid) +
         Number(process.env.BUS_SANDBOX_DELAY_MS || 0),
     private buy: Buy = buySandbox,
+    private remote?: {country:string; carrier:TicketCarrier},
   ) {
     this.db = new DatabaseSync(file);
     this.db.exec(`
@@ -112,12 +114,13 @@ export class SandboxProvider implements BusProvider {
             .prepare('SELECT departure,hold FROM bookings WHERE reference=?')
             .get(c.hold)!;
           const booked: BusHold = JSON.parse(String(inventoryRow.hold));
-          const original = (
-            await this.timetable.search({ ...booked.query, scenario: 'success' })
-          ).departures.find((d) => d.reference === booked.departure.reference);
-          if (!original || this.used(String(inventoryRow.departure)) > original.availableSeats) return null;
-
-          const purchase = await this.buy(c, booked);
+          if (!this.remote) {
+            const original = (await this.timetable.search({...booked.query, scenario:'success'}))
+              .departures.find(d=>d.reference===booked.departure.reference);
+            if (!original || this.used(String(inventoryRow.departure)) > original.availableSeats) return null;
+          }
+          // The remote supplier owns stock and replays issuance by charge ID.
+          const purchase = this.remote ? await this.remote.carrier.issue(c,booked) : await this.buy(c, booked);
           if (purchase.price.lines.length !== names.length) throw Error('INCOMPLETE_PURCHASE');
           const tickets = purchase.price.lines.map((l, i) => ({
             passenger: names[i],
@@ -128,7 +131,7 @@ export class SandboxProvider implements BusProvider {
             orderReference: c.id,
             confirmedAt: iso(this.now()),
             tickets,
-            carrierResult: { ...purchase, document: sandboxDocument() },
+            carrierResult: { ...purchase, document: this.remote ? undefined : sandboxDocument() },
           };
         },
         save: (c, { buyer }, { carrierResult, ...docs }) => {
@@ -185,6 +188,9 @@ export class SandboxProvider implements BusProvider {
       .get(key, this.now());
     return Number(row!.n);
   }
+  ownsOrder(id:string) {
+    return !!this.db.prepare('SELECT 1 FROM purchases WHERE provider=? AND id=?').get(this.id,id);
+  }
   async search(q: BusSearchRequest) {
     return this.engine.offers({ owner: '', q, short: false });
   }
@@ -204,6 +210,7 @@ export class SandboxProvider implements BusProvider {
     ];
   }
   private async schedule(q: BusSearchRequest, carrier?: string) {
+    if (this.remote) return this.remote.carrier.search(q,AbortSignal.timeout(3000));
     const result = await this.timetable.search(q);
     result.departures = result.departures.filter((d) => (!carrier || d.carrier === carrier) && Date.parse(d.departureTime) > this.now());
     for (const d of result.departures) d.availableSeats -= this.used(inventory(q, d.reference));
@@ -246,17 +253,26 @@ export class SandboxProvider implements BusProvider {
     if (existing && existing.query.date !== requested) throw new BusFailure(409, 'ORDER_REPLACED');
     if (existing) return { ...existing, passengers };
     const selection: Selection = { owner, q: { ...original.query, date: requested, scenario: 'success' }, short: false, renewal: id };
+    const clock = new Intl.DateTimeFormat('fr-FR',{
+      timeStyle:'medium',timeZone:this.remote?.country==='FR'?'Europe/Paris':
+        this.remote?.country==='LB'?'Asia/Beirut':'Africa/Brazzaville',
+    });
     const offer = (await this.engine.offers(selection)).departures.find(d =>
-      d.carrier === original.departure.carrier &&
-      d.departureTime === requested + original.departure.departureTime.slice(10));
+      d.carrier === original.departure.carrier && (this.remote
+        ? clock.format(new Date(d.departureTime)) === clock.format(new Date(original.departure.departureTime))
+        : d.departureTime === requested + original.departure.departureTime.slice(10)));
     if (!offer) throw new BusFailure(404, 'DEPARTURE_NOT_FOUND');
     if (offer.availableSeats < original.query.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
     return { ...await this.engine.hold(selection, offer), passengers };
   }
   private async reserve(owner: string, q: BusSearchRequest, reference: string, short: boolean, renewal?: string) {
-    const schedule = await this.timetable.search(q);
+    const schedule = this.remote ? await this.schedule(q) : await this.timetable.search(q);
     const d = schedule.departures.find((x) => x.reference === reference);
     if (!d || Date.parse(d.departureTime) <= this.now()) throw new BusFailure(404, 'DEPARTURE_NOT_FOUND');
+    const holdReference = ref('H');
+    const remoteExpiry = this.remote && await this.remote.carrier.reserve(q,{
+      ...d,totalPrice:d.unitPrice*q.travelers,
+    },holdReference,short);
     return this.atomic(() => {
       if (renewal) {
         const existing = this.replacement(renewal);
@@ -266,17 +282,17 @@ export class SandboxProvider implements BusProvider {
           throw new BusFailure(409, 'ALREADY_PAID');
       }
       const key = inventory(q, reference);
-      const n = d.availableSeats - this.used(key);
+      const n = d.availableSeats - (this.remote ? 0 : this.used(key));
       if (n < q.travelers) throw new BusFailure(409, 'INSUFFICIENT_SEATS');
       const now = this.now();
-      const expiry = this.timetable.holdDeadline(d, now, short);
+      const expiry = remoteExpiry === undefined ? this.timetable.holdDeadline(d, now, short) : Math.min(remoteExpiry,Date.parse(d.departureTime));
       if (expiry <= now) throw new BusFailure(410, 'HOLD_EXPIRED');
       const { unitPrice, ...info } = d;
       const { scenario, ...query } = q;
       const hold: BusHold = {
-        holdReference: ref('H'),
+        holdReference,
         expiresAt: iso(expiry),
-        query,
+        query: this.remote ? {...query,country:this.remote.country} : query,
         departure: { ...info, availableSeats: n, totalPrice: q.travelers * unitPrice },
       };
       this.db
@@ -341,7 +357,7 @@ export class SandboxProvider implements BusProvider {
           if (error.message !== 'EXPIRED') console.warn('Booking retry deferred');
         });
     }
-    if (process.env.BUS_SANDBOX_FRAPPE_WRITES === '1') await this.engine.flush(recordFrappeSale);
+    if (!this.remote && process.env.BUS_SANDBOX_FRAPPE_WRITES === '1') await this.engine.flush(recordFrappeSale);
   }
   async confirm(owner: string, hold: string, names: string[], buyer?: Buyer) {
     if (!buyer) throw new BusFailure(400, 'INVALID_EMAIL');
@@ -377,7 +393,7 @@ export class SandboxProvider implements BusProvider {
     return this.engine.history(owner, account);
   }
   private async list(owner: string, account = false) {
-    const paid = account ? await paidGuestBookings(owner) : [];
+    const paid = account && !this.remote ? await paidGuestBookings(owner) : [];
     const result: BusTrips = { pending: [], upcoming: [], history: [] };
     const now = this.now();
     const receipts = new Map(paid.map(item => [item.booking, item.receipt]));
@@ -441,7 +457,7 @@ export class SandboxProvider implements BusProvider {
       (Date.parse(order.departure.arrivalTime) <= this.now() ? result.history : result.upcoming).push(order);
     }
     // A fixed historical fixture for the isolated sandbox, never a real order.
-    if (!result.history.length && result.upcoming.length) {
+    if (!this.remote && !result.history.length && result.upcoming.length) {
       const prefix = 'EXAMPLE-' + owner.slice(0, 16);
       result.history.push({
         orderReference: prefix,

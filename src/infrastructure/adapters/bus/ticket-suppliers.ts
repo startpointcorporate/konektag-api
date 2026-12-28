@@ -2,14 +2,14 @@ import { requestSupplier, supplierEndpoint } from './supplier-http.ts';
 import { z } from 'zod';
 import { resolveKonektagSite, konektagFrappeSite } from '../../../application/shared/konektag-site.ts';
 import type { Carrier } from '../../../application/bus/progress.ts';
-import type { BusSearchRequest } from '../../../application/bus/contracts.ts';
+import type { BusSearchRequest, BusHold } from '../../../application/bus/contracts.ts';
 
 const fields = ['supplier_code','display_name','api_url','search_path','search_method',
   'auth_mode','k8s_secret_name','api_key_name','api_secret_name','timeout_seconds','currency','sort_order',
-  'enabled','is_demo','country_code','ticket_category'];
+  'booking_path','enabled','is_demo','country_code','ticket_category'];
 const row = z.object({
   supplier_code:z.string().regex(/^[a-z][a-z0-9-]{1,63}$/), display_name:z.string().trim().min(1).max(140),
-  api_url:z.string(), search_path:z.string(), search_method:z.string(),
+  booking_path:z.string().nullish(), api_url:z.string(), search_path:z.string(), search_method:z.string(),
   auth_mode:z.string(), k8s_secret_name:z.string().nullish(), api_key_name:z.string().nullish(), api_secret_name:z.string().nullish(),
   timeout_seconds:z.number().int().positive(), currency:z.string().regex(/^[A-Z]{3}$/),
   sort_order:z.number().int(), enabled:z.literal(1), is_demo:z.union([z.literal(0),z.literal(1)]), country_code:z.string(),
@@ -27,7 +27,8 @@ const payload = z.object({
   })).max(100),
 });
 
-export function ticketCarriers(records: unknown[], country: string, post: (s:Supplier, query:BusSearchRequest & {country:string}, signal:AbortSignal)=>Promise<unknown> = requestSupplier): Carrier[] {
+export type SupplierPost = (s:Supplier, query:object, signal:AbortSignal, path?:string, token?:string)=>Promise<unknown>;
+export function ticketCarriers(records: unknown[], country: string, post: SupplierPost = requestSupplier) {
   if (records.length > 100) throw Error('INVALID_SUPPLIER_DIRECTORY');
   const seen = new Set<string>();
   return records.map(value=>row.parse(value)).sort((a,b)=>a.sort_order-b.sort_order ||
@@ -35,8 +36,38 @@ export function ticketCarriers(records: unknown[], country: string, post: (s:Sup
     const id = s.supplier_code;
     if (s.country_code !== country || seen.has(id)) throw Error('INVALID_SUPPLIER_DIRECTORY');
     seen.add(id);
+    function bookingPath() {
+      if (!s.booking_path) throw Error('MISSING_BOOKING_PATH');
+      supplierEndpoint(s,s.booking_path);
+      return s.booking_path;
+    }
     return {
       id, provider:id, demo:s.is_demo===1, name:s.display_name, timeoutMs:Math.min(2000,s.timeout_seconds*1000),
+      async reserve(query: BusSearchRequest, offer: BusHold['departure'], token: string, short: boolean) {
+        const path = bookingPath().replace(/[^/]+\/?$/, 'holds');
+        const result = await post(s,{...query,country,reference:offer.reference,totalPrice:offer.totalPrice,
+          currency:offer.currency,short},AbortSignal.timeout(5000),path,token);
+        const hold=z.object({holdReference:z.literal(token),reference:z.literal(offer.reference),
+          totalPrice:z.literal(offer.totalPrice),currency:z.literal(offer.currency),expiresAt:z.string().datetime()}).parse(result);
+        return Date.parse(hold.expiresAt);
+      },
+      async issue(charge: import('../../../application/booking/engine.ts').Charge, hold:BusHold) {
+        const path = bookingPath();
+        if (charge.provider!==id || charge.hold!==hold.holdReference ||
+            charge.currency!==s.currency || charge.amount!==hold.departure.totalPrice || hold.query.country!==country)
+          throw Error('SUPPLIER_MISMATCH');
+        const result=await post(s,{...hold.query,reference:hold.departure.reference,holdReference:charge.hold,
+          currency:charge.currency,totalPrice:charge.amount},AbortSignal.timeout(5000),path,charge.id);
+        const ref=z.string().regex(/^[A-Za-z0-9_-]{6,120}$/);
+        const booking=z.object({reference:z.literal(hold.departure.reference),bookingReference:ref,
+          status:z.literal('confirmed'),currency:z.literal(charge.currency),totalPrice:z.literal(charge.amount),
+          tickets:z.array(ref).length(hold.query.travelers)}).parse(result);
+        const unit=charge.amount/hold.query.travelers;
+        if (!Number.isSafeInteger(unit) || new Set(booking.tickets).size!==hold.query.travelers)
+          throw Error('INVALID_SUPPLIER_ISSUANCE');
+        return {travelCode:booking.bookingReference,price:{supplierReference:booking.bookingReference,
+          currency:booking.currency,lines:booking.tickets.map(reference=>({reference,gross:unit,paid:unit}))}};
+      },
       async search(query: BusSearchRequest,signal: AbortSignal) {
         supplierEndpoint(s);
         const result = payload.parse(await post(s,{...query,country},signal));
@@ -51,13 +82,51 @@ export function ticketCarriers(records: unknown[], country: string, post: (s:Sup
   });
 }
 
-export async function discoverSuppliers(country: string, signal: AbortSignal) {
-  const route = await resolveKonektagSite(country);
-  signal.throwIfAborted();
+type Route = Awaited<ReturnType<typeof resolveKonektagSite>>;
+type Carriers = ReturnType<typeof ticketCarriers>;
+const directories = new Map<string,{expires:number, carriers:Carriers}>();
+const pending = new Map<string,Promise<Carriers>>();
+
+async function readDirectory(route:Route,country:string) {
+  // A disconnected caller must not cancel the refresh for other requests.
+  const signal = AbortSignal.timeout(2500);
   const site = konektagFrappeSite(route,process.env,(url,init)=>fetch(url,{...init,signal,redirect:'error'}));
   const rows = await site.list('Ticket Supplier',[
     ['enabled','=',1],['ticket_category','=','Transport'],
     ['country_code','=',country],
   ],fields,101,'sort_order asc');
   return ticketCarriers(rows,country);
+}
+
+export async function supplierDirectory(country:string, signal:AbortSignal) {
+  signal.throwIfAborted();
+  const route = await resolveKonektagSite(country);
+  signal.throwIfAborted();
+  const key = JSON.stringify([route.site,country]);
+  const hit = directories.get(key);
+  if (hit && hit.expires > Date.now()) return {route,carriers:hit.carriers.slice()};
+  directories.delete(key);
+  let refresh = pending.get(key);
+  if (!refresh) {
+    refresh = readDirectory(route,country).then(carriers=>{
+      if (carriers.length) directories.set(key,{expires:Date.now()+60_000,carriers});
+      return carriers;
+    }).finally(()=>pending.delete(key));
+    pending.set(key,refresh);
+  }
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_,reject)=>{
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort',abort,{once:true});
+  });
+  try {
+    return {route,carriers:(await Promise.race([refresh,cancelled])).slice()};
+  } finally {
+    signal.removeEventListener('abort',abort);
+  }
+}
+
+export type TicketCarrier = ReturnType<typeof ticketCarriers>[number];
+export async function discoverSuppliers(country: string, signal: AbortSignal):Promise<Carrier[]> {
+  return (await supplierDirectory(country, signal)).carriers;
 }

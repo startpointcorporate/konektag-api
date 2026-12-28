@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "paths": 356,
-    "operations": 449,
+    "paths": 357,
+    "operations": 450,
     "covered": 94,
-    "partial": 354,
+    "partial": 355,
     "blocked": 1,
     "uncovered": 0,
-    "businessUncovered": 355,
-    "executedTests": 3365,
-    "passedTests": 3365
+    "businessUncovered": 356,
+    "executedTests": 3372,
+    "passedTests": 3372
   },
   "operations": [
     {
@@ -10085,6 +10085,44 @@
       "candidates": [
         "tests/unit/cpm-public-catalogue.test.ts"
       ],
+      "constraints": [
+        "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
+      ]
+    },
+    {
+      "operation": "GET /api/public/bus/prices",
+      "domain": "bus",
+      "method": "GET",
+      "path": "/api/public/bus/prices",
+      "source": "src/api/routes/public/bus/prices.ts",
+      "status": "partial",
+      "businessStatus": "uncovered",
+      "facets": [
+        "auth",
+        "transport"
+      ],
+      "levels": [
+        "contract"
+      ],
+      "tests": [
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST TRANSPORT GET /api/public/bus/prices] preserves routing, parameters, query, cookies and raw body",
+          "level": "contract"
+        },
+        {
+          "file": "tests/rest/operations.test.ts",
+          "name": "public [REST AUTH GET /api/public/bus/prices] refuses invalid personal API credentials before loading the handler",
+          "level": "contract"
+        }
+      ],
+      "assertions": [
+        "routing and dynamic parameters",
+        "raw body, query and cookie preservation",
+        "credential refusal",
+        "no database or handler execution"
+      ],
+      "candidates": [],
       "constraints": [
         "Business success/validation/effects not yet verified at this REST boundary; contract/credential tests are insufficient."
       ]

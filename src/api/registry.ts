@@ -128,6 +128,7 @@ export const routes = [
   { path: "/api/public/bookings/availability", pattern: new RegExp("^/api/public/bookings/availability/?$"), keys: [], methods: ["GET"], load: () => import("./routes/public/bookings/availability") },
   { path: "/api/public/bus/holds", pattern: new RegExp("^/api/public/bus/holds/?$"), keys: [], methods: ["POST"], load: () => import("./routes/public/bus/holds") },
   { path: "/api/public/bus/orders", pattern: new RegExp("^/api/public/bus/orders/?$"), keys: [], methods: ["POST"], load: () => import("./routes/public/bus/orders") },
+  { path: "/api/public/bus/prices", pattern: new RegExp("^/api/public/bus/prices/?$"), keys: [], methods: ["GET"], load: () => import("./routes/public/bus/prices") },
   { path: "/api/public/bus/retry", pattern: new RegExp("^/api/public/bus/retry/?$"), keys: [], methods: ["POST"], load: () => import("./routes/public/bus/retry") },
   { path: "/api/public/bus/search", pattern: new RegExp("^/api/public/bus/search/?$"), keys: [], methods: ["GET"], load: () => import("./routes/public/bus/search") },
   { path: "/api/public/bus/tickets", pattern: new RegExp("^/api/public/bus/tickets/?$"), keys: [], methods: ["POST"], load: () => import("./routes/public/bus/tickets") },
