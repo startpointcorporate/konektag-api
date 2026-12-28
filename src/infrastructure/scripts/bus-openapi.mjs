@@ -38,6 +38,7 @@ export function documentBusSearch(paths) {
   operation.security = [];
   operation['x-error-codes'] = ['BUS_SEARCH_UNAVAILABLE'];
   operation.parameters = [
+    { name: 'country', in: 'query', required: false, description: 'ISO 3166-1 alpha-2 market. Selects ordered Ticket Supplier search on the internal DEV relay. Omit for legacy sandbox.', schema: { type: 'string', pattern: '^[A-Za-z]{2}$' } },
     { name: 'origin', in: 'query', required: true, schema: copy(city) },
     { name: 'destination', in: 'query', required: true, schema: copy(city) },
     { name: 'date', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
@@ -49,7 +50,7 @@ export function documentBusSearch(paths) {
     required: ['status', 'query', 'departures', 'warnings', 'demo'],
     properties: {
       status: { type: 'string', const: status },
-      query: copy(query),
+      query: { ...copy(query), properties: { ...copy(query.properties), country: { type: 'string', pattern: '^[A-Z]{2}$' } } },
       departures: { type: 'array', items: copy(departure) },
       warnings: { type: 'array', items: { type: 'string' } },
       demo: { type: 'boolean' },
@@ -59,7 +60,7 @@ export function documentBusSearch(paths) {
   operation.responses = {
     '200': {
       description: 'Available departures, an empty result, or a partial response. Departures with fewer seats than travelers are excluded.',
-      content: { 'text/event-stream': { schema: { type: 'string', description: 'Opt in with Accept: text/event-stream. JSON data frames: start {type,demo,carriers:[{id,name}]}, result {type,id,state:offers|empty|timeout|error,departures} once per carrier in completion order, done {type,partial}. Same departure schema and opaque booking references as JSON.' } }, 'application/json': { schema: { oneOf: [envelope('success'), envelope('empty'), envelope('partial')] } } },
+      content: { 'text/event-stream': { schema: { type: 'string', description: 'Opt in with Accept: text/event-stream. JSON data frames: start {type,demo,carriers:[{id,name}]}, result {type,id,state:offers|empty|timeout|error,departures} once per carrier in completion order for legacy searches. With country, searching {id,index,total} then result per supplier in order, done {type,partial}. Same departure schema and opaque booking references as JSON.' } }, 'application/json': { schema: { oneOf: [envelope('success'), envelope('empty'), envelope('partial')] } } },
     },
     '400': {
       description: 'Invalid search criteria.',
@@ -70,7 +71,7 @@ export function documentBusSearch(paths) {
       content: { 'application/json': { schema: { type: 'object', required: ['error', 'retryable', 'demo'], properties: { error: { const: 'BUS_SEARCH_UNAVAILABLE' }, retryable: { const: true }, demo: { type: 'boolean' } }, additionalProperties: false } } },
     },
   };
-  operation['x-demo-data'] = 'Two fictitious carriers on Pointe-Noire ↔ Brazzaville. References and carrier names contain DEMO/(démo).';
+  operation['x-demo-data'] = 'DEV simulators only. Country searches use the selected network directory. Offers are for search only.';
 }
 
 function documentJourney(paths) {

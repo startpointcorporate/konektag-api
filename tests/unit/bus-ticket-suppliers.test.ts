@@ -1,0 +1,86 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { ticketCarriers,discoverSuppliers } from '../../src/infrastructure/adapters/bus/ticket-suppliers.ts';
+import { supplierStream,visitSuppliers } from '../../src/application/bus/progress.ts';
+import { GET } from '../../src/api/routes/public/bus/search.ts';
+import * as registry from '../../src/infrastructure/adapters/bus/registry.ts';
+import * as suppliers from '../../src/infrastructure/adapters/bus/ticket-suppliers.ts';
+
+vi.mock('../../src/infrastructure/database/pool.ts',()=>({default:{query: async (_sql:string,[code]:string[])=>({rows:[{payment_country:code}]})}}));
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals()});
+const q={origin:'Paris',destination:'Lyon',date:'2099-01-01',travelers:2,scenario:'success' as const};
+const base='https://ticket-simulator.konektag-api.svc.cluster.local';
+function fixture(i:number) {
+ const id='demo-eu-bus'+i;
+ return {supplier_code:id,display_name:'Bus '+i,sort_order:i,api_url:base+'/'+id,
+ connector_code:'ticket-simulator',search_method:'POST',search_path:'/v1/search',auth_mode:'API Key and Secret',
+ k8s_secret_name:'ticket-'+id,api_key_name:'api-key',api_secret_name:'api-secret',timeout_seconds:1,
+ currency:'EUR',enabled:1,is_demo:1,country_code:'FR',ticket_category:'Transport'};
+}
+const offer={partial:false,warnings:[],departures:[{carrier:'Bus',reference:'a1',currency:'EUR',unitPrice:25,
+ availableSeats:3,departureTime:'2099-01-01T10:00:00Z',arrivalTime:'2099-01-01T12:00:00Z'}]};
+const signal=new AbortController().signal;
+function call(country:string,accept='text/event-stream'){
+ const url=new URL('https://api.test/api/public/bus/search?'+new URLSearchParams({...q,travelers:'2'})+'&country='+country);
+ return GET({url,request:new Request(url,{headers:{accept}}),clientAddress:'127.0.0.1'} as any);
+}
+it('resolves the selected network and requests only eligible transport suppliers',async()=>{
+ vi.stubEnv('MARKETPLACE_TRANSACTION_MERCHANTS',JSON.stringify({'konektag-fr':{site:'EUROPE'}}));
+ vi.stubEnv('MARKETPLACE_FRAPPE_EUROPE_URL','https://europe.test');
+ vi.stubEnv('MARKETPLACE_FRAPPE_EUROPE_API_KEY','fixture');
+ vi.stubEnv('MARKETPLACE_FRAPPE_EUROPE_API_SECRET','fixture');
+ const fetcher=vi.fn(async(_url:URL)=>Response.json({data:[fixture(1)]}));
+ vi.stubGlobal('fetch',fetcher);
+ expect(await discoverSuppliers('FR',signal)).toHaveLength(1);
+ const url=fetcher.mock.calls[0][0];
+ expect(url.hostname).toBe('europe.test');
+ expect(JSON.parse(url.searchParams.get('filters')!)).toEqual([['enabled','=',1],['is_demo','=',1],['ticket_category','=','Transport'],['country_code','=','FR']]);
+});
+it('refuses duplicate countries, invalid input and non-DEV peers',async()=>{
+ expect((await call('FR&country=CG')).status).toBe(400);
+ expect((await call('EUROPE')).status).toBe(400);
+ expect((await call('FR')).status).toBe(503);
+});
+it('emits ordered progress and continues after one failure without overlapping calls',async()=>{
+ let running=0,peak=0;
+ const order:number[]=[];
+ const carriers=ticketCarriers([3,1,2].map(fixture),'FR',async s=>{
+  order.push(s.sort_order); peak=Math.max(peak,++running);
+  await new Promise(resolve=>setTimeout(resolve,2)); running--;
+  if(s.sort_order===2) throw Error('private');
+  return offer;
+ });
+ vi.spyOn(registry,'isDevRelay').mockResolvedValue(true);
+ const list=vi.spyOn(suppliers,'discoverSuppliers').mockResolvedValue(carriers);
+ const res=await call('fr');
+ expect(list).toHaveBeenCalledWith('FR',expect.any(AbortSignal));
+ const text=await res.text();
+ expect(text).not.toMatch(/api-key|private|svc.cluster|api-secret/);
+ const frames=text.trim().split('\n\n').map(s=>JSON.parse(s.slice(6)));
+ expect(frames.map(f=>f.type)).toEqual(['start','searching','result','searching','result','searching','result','done']);
+ expect(frames[4].state).toBe('error');
+ expect(frames[2].departures[0]).toMatchObject({reference:'demo-eu-bus1~a1',totalPrice:50});
+ expect(frames.at(-1)).toMatchObject({failed:1,partial:true});
+ expect(order).toEqual([1,2,3]);expect(peak).toBe(1);
+ expect(await (await call('FR','application/json')).json()).toMatchObject({status:'partial',query:{country:'FR'}});
+});
+it('rejects unsafe URLs and credential substitution before outbound requests',async()=>{
+ const post=vi.fn(async()=>offer);
+ for(const patch of [{api_url:'https://other.invalid'},{k8s_secret_name:'ticket-demo-cg-bus'},{api_key_name:'../x'},{search_path:'//other.invalid'}]){
+  const c=ticketCarriers([{...fixture(1),...patch}],'FR',post);
+  expect((await visitSuppliers(c,q,signal,()=>{})).unavailable).toBe(true);
+ }
+ expect(post).not.toHaveBeenCalled();
+ expect(()=>ticketCarriers([fixture(1)],'LB')).toThrow();
+});
+it('times out a supplier and stops on stream cancellation',async()=>{
+ const post=vi.fn(()=>new Promise<never>(()=>{}));
+ const carriers=ticketCarriers([1,2].map(fixture),'FR',post);
+ const events:any[]=[];
+ await visitSuppliers(carriers,q,signal,e=>events.push(e),10);
+ expect(events.filter(e=>e.state==='timeout')).toHaveLength(2);
+ post.mockClear();
+ const reader=supplierStream(carriers,q,signal).body!.getReader();
+ await reader.read();await reader.cancel();
+ await new Promise(resolve=>setTimeout(resolve,10));
+ expect(post).toHaveBeenCalledTimes(1);
+});

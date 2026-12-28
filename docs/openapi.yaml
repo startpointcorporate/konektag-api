@@ -12536,6 +12536,14 @@ paths:
         Dev relay has a sandbox provider. Other clients receive 503 until a real carrier is connected. Future carrier
         integrations implement the provider adapter and call each carrier API directly.
       parameters:
+        - name: country
+          in: query
+          required: false
+          description: ISO 3166-1 alpha-2 market. Selects ordered Ticket Supplier search on the internal DEV relay. Omit for
+            legacy sandbox.
+          schema:
+            type: string
+            pattern: ^[A-Za-z]{2}$
         - name: origin
           in: query
           required: true
@@ -12586,7 +12594,8 @@ paths:
               schema:
                 type: string
                 description: "Opt in with Accept: text/event-stream. JSON data frames: start {type,demo,carriers:[{id,name}]}, result
-                  {type,id,state:offers|empty|timeout|error,departures} once per carrier in completion order, done
+                  {type,id,state:offers|empty|timeout|error,departures} once per carrier in completion order for legacy
+                  searches. With country, searching {id,index,total} then result per supplier in order, done
                   {type,partial}. Same departure schema and opaque booking references as JSON."
             application/json:
               schema:
@@ -12627,6 +12636,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 20
+                          country:
+                            type: string
+                            pattern: ^[A-Z]{2}$
                         additionalProperties: false
                       departures:
                         type: array
@@ -12713,6 +12725,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 20
+                          country:
+                            type: string
+                            pattern: ^[A-Z]{2}$
                         additionalProperties: false
                       departures:
                         type: array
@@ -12799,6 +12814,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 20
+                          country:
+                            type: string
+                            pattern: ^[A-Z]{2}$
                         additionalProperties: false
                       departures:
                         type: array
@@ -12888,7 +12906,7 @@ paths:
       x-error-codes:
         - BUS_SEARCH_UNAVAILABLE
       x-response-schema-scope: Literal response variants found in handler; computed service/database fields remain unconstrained.
-      x-demo-data: Two fictitious carriers on Pointe-Noire ↔ Brazzaville. References and carrier names contain DEMO/(démo).
+      x-demo-data: DEV simulators only. Country searches use the selected network directory. Offers are for search only.
   /api/public/bus/tickets:
     post:
       operationId: post__api_public_bus_tickets

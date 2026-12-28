@@ -1,4 +1,4 @@
-import { progress } from '../../../../application/bus/progress.ts';
+import { supplierStream, visitSuppliers, progress } from '../../../../application/bus/progress.ts';
 import type { RouteHandler } from '../../../http.ts';
 import {
   BUS_SEARCH_SCENARIOS,
@@ -10,7 +10,7 @@ import { BusSearchService } from '../../../../application/bus/search-service.ts'
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CITY_PATTERN = /^[\p{L}][\p{L}\p{M} .'-]{1,79}$/u;
-const allowedParameters = new Set(['origin', 'destination', 'date', 'travelers', 'scenario']);
+const allowedParameters = new Set(['origin', 'destination', 'date', 'travelers', 'scenario', 'country']);
 
 function validationError(fields: Record<string, string>) {
   return Response.json({ error: 'INVALID_BUS_SEARCH', fields }, { status: 400 });
@@ -27,6 +27,9 @@ export function parseRequest(url: URL): BusSearchRequest | Response {
   const unknown = [...url.searchParams.keys()].filter(key => !allowedParameters.has(key));
   const fields: Record<string, string> = {};
   if (unknown.length) fields.query = `Unknown parameter: ${unknown[0]}`;
+  const countries = url.searchParams.getAll('country');
+  if (countries.length && (countries.length !== 1 || !/^[a-z]{2}$/i.test(countries[0])))
+    fields.country = 'Expected one ISO country code';
   const origin = (url.searchParams.get('origin') ?? '').trim();
   const destination = (url.searchParams.get('destination') ?? '').trim();
   const date = url.searchParams.get('date') ?? '';
@@ -69,8 +72,33 @@ export function createBusSearchHandler(service?: BusSearchService): RouteHandler
   };
 }
 
+import { discoverSuppliers } from '../../../../infrastructure/adapters/bus/ticket-suppliers.ts';
+import { isDevRelay } from '../../../../infrastructure/adapters/bus/registry.ts';
 import { providersFor } from '../../../../infrastructure/adapters/bus/registry.ts';
 export const GET:RouteHandler=async ctx=>{
+  if (ctx.url.searchParams.has('country')) {
+    const query = parseRequest(ctx.url);
+    if (query instanceof Response) return query;
+    const country = ctx.url.searchParams.get('country')!.toUpperCase();
+    const headers = {'Cache-Control':'private, no-store', Vary:'Accept'};
+    const unavailable = (demo:boolean) => Response.json({error:'BUS_SEARCH_UNAVAILABLE',retryable:true,demo},
+      {status:503,headers});
+    if (!(await isDevRelay(ctx.clientAddress))) return unavailable(false);
+    const signal = ctx.request.signal;
+    try {
+      const lookup = AbortSignal.any([signal,AbortSignal.timeout(2500)]);
+      const carriers = await discoverSuppliers(country,lookup);
+      lookup.throwIfAborted();
+      if (ctx.request.headers.get('accept')?.includes('text/event-stream'))
+        return supplierStream(carriers,query,signal);
+      const result = await visitSuppliers(carriers,query,signal,()=>{});
+      if (result.unavailable) return unavailable(true);
+      const {origin,destination,date,travelers} = query;
+      return Response.json({demo:true,query:{country,origin,destination,date,travelers},
+        status:result.partial?'partial':result.departures.length?'success':'empty',
+        departures:result.departures,warnings:result.partial?['PARTIAL_SUPPLIER']:[]},{headers});
+    } catch { return unavailable(true); }
+  }
   const providers=await providersFor(ctx.clientAddress);
   if (providers && ctx.request.headers.get('accept') === 'text/event-stream') {
     const q = parseRequest(ctx.url);
