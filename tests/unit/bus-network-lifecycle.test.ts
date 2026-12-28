@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { ticketCarriers, type SupplierPost } from '../../src/infrastructure/adapters/bus/ticket-suppliers.ts';
 import { openNetwork } from '../../src/infrastructure/adapters/bus/network-journey.ts';
 import { journey } from '../../src/api/bus-journey.ts';
+import * as registry from '../../src/infrastructure/adapters/bus/registry.ts';
 import { BusProviders } from '../../src/application/bus/providers.ts';
 import { konektagTimezones, type KonektagCountry } from '../../src/application/shared/konektag-site.ts';
 import { localDossier } from '../../src/infrastructure/adapters/bus/dossier.ts';
@@ -52,16 +53,19 @@ async function network(code:string){
  return openNetwork({route:{site:region.toUpperCase(),residenceCountry:country,paymentCountry:country,
   timezone:konektagTimezones[country],slug:'konektag-'+region},carriers},dir);
 }
+let design=false;
 async function call(op:Parameters<typeof journey>[0],params:Record<string,string>,data?:object,user=owner,status=200){
  const url=new URL('https://api.test/api/public/bus/'+op+'?'+new URLSearchParams(params));
  const request=new Request(url,{method:data?'POST':'GET',headers:{'x-bus-owner':user,'x-bus-account':'1'},
  body:data?JSON.stringify(data):undefined});
- const response=await journey(op,async()=>new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
+ const response=await journey(op,async()=>design?undefined:new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
  const result=await response.json();
  expect(response.status,JSON.stringify(result)).toBe(status);
  return result;
 }
 for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, holds, pays once and issues one ticket per traveller',async()=>{
+ design=country==='FR';
+ vi.spyOn(registry,'isDesignRelay').mockResolvedValue(design);
  const [region,origin,destination,currency,unitPrice]=routes[country];
  const id='demo-'+region+'-bus';
  const date='2099-12-24';
@@ -83,12 +87,25 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  const pending=await call('orders',{},order);
  expect(pending.status).toEqual('awaiting_payment');
  const {orderReference}=pending;
+ const checkout=new URL(pending.checkoutUrl);
+ expect(checkout.hostname).toBe(design?'design.konektag.eu':'dev.konektag.eu');
+ const checkoutSession=checkout.searchParams.get('session')!;
+ const preview={checkoutSession,confirmPayment:false};
+ expect(await call('orders',{country},preview)).toMatchObject({orderReference,currency,amount:unitPrice*2});
+ await call('orders',{country},{...preview,checkoutSession:checkoutSession+'x'},owner,400);
+ await call('orders',{country},preview,'b'.repeat(64),404);
+ await call('orders',{country:wrong},preview,owner,400);
  const notification=JSON.stringify({id:orderReference.split('~')[1],amount:unitPrice*2,currency,
    reference:'receipt-'+country,timestamp:Date.now()});
  const signature=createHmac('sha256',key).update('paid:'+notification).digest('hex');
  await call('orders',{country},{notification,signature:'invalid'},owner,400);
  await call('orders',{country:wrong},{notification,signature},owner,404);
- for(let i=0;i<2;i++) await call('orders',{country},{notification,signature});
+ for(let i=0;i<2;i++) await call('orders',{country},country==='CG'?{notification,signature}:{checkoutSession,confirmPayment:true});
+ const url=new URL('https://api.test/api/public/bus/orders?country='+country);
+ const request=new Request(url,{method:'POST',headers:{'x-bus-owner':owner,accept:'application/pdf'},body:JSON.stringify({orderReference})});
+ const pdf=await journey('orders',async()=>design?undefined:new BusProviders([]),network)({url,request,clientAddress:'test'} as any);
+ expect(pdf.headers.get('content-type')).toBe('application/pdf');
+ expect(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString()).toBe('%PDF');
  const confirmed=await call('orders',{}, {country,orderReference});
  expect(confirmed.tickets).toHaveLength(2);
  expect(inventory.get(id,reference.split('~')[1])).toBeUndefined();
@@ -112,6 +129,7 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  expect(await call('retry',{}, {country,holdReference:hold.holdReference})).toEqual({emailStatus:'pending'});
 });
 it('rejects duplicate or malformed markets and incomplete price requests',async()=>{
+ design=false; vi.restoreAllMocks();
  await call('orders',{country:'FR'},{country:'CG'},owner,400);
  await call('trips',{country:'EUROPE'},undefined,owner,400);
  await call('prices',{},undefined,owner,400);

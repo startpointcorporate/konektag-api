@@ -128,6 +128,7 @@ export class SandboxProvider implements BusProvider {
           }));
           return {
             ...booked,
+            ...(c.design && { design:true }),
             orderReference: c.id,
             confirmedAt: iso(this.now()),
             tickets,
@@ -315,6 +316,7 @@ export class SandboxProvider implements BusProvider {
         const data: BusHold = JSON.parse(String(row.hold));
         return {
           ...(await this.config()),
+          ...(buyer.design && { design:true }),
           amount: data.departure.totalPrice,
           currency: data.departure.currency,
           expires: Number(row.expiry),

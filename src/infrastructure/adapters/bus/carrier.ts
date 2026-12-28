@@ -27,8 +27,7 @@ export const buySandbox: Buy = async (charge, hold) => {
   };
 };
 
-// The simulated partner hosts checkout on the Dev simulator. Its response
-// is consumed as-is by the booking gateway.
+// Only a verified staging relay can choose the checkout origin.
 export async function openSandboxCheckout(c: Charge, signature: (body: string) => string) {
   const data = Buffer.from(
     JSON.stringify({
@@ -43,6 +42,8 @@ export async function openSandboxCheckout(c: Charge, signature: (body: string) =
   return {
     key: c.id,
     url:
-      'https://dev.konektag.eu/api/public/bus/sandbox/?session=' + data + '.' + signature('checkout:' + data),
+      (c.design ? 'https://design.konektag.eu' : 'https://dev.konektag.eu') +
+      '/api/public/bus/sandbox/?' + (c.provider !== 'sandbox' ? 'country='+c.contract.providerCountry+'&' : '') +
+      'session=' + data + '.' + signature('checkout:' + data),
   };
 }

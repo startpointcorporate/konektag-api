@@ -11,6 +11,9 @@ const webServices = [devService, 'konektag-web-design', 'konektag-web'];
 export function isDevRelay(peer: string, ptr = reverse, addresses: (host:string)=>Promise<string[]> = resolve4) {
   return matchesRelay(peer,[devService],ptr,addresses);
 }
+export function isDesignRelay(peer: string, ptr = reverse, addresses: (host:string)=>Promise<string[]> = resolve4) {
+  return matchesRelay(peer,['konektag-web-design'],ptr,addresses);
+}
 export function isSearchRelay(peer: string, ptr = reverse, addresses: (host:string)=>Promise<string[]> = resolve4) {
   return matchesRelay(peer,webServices,ptr,addresses);
 }

@@ -27,7 +27,7 @@ Avec `Accept: text/event-stream`, les messages JSON arrivent dans cet ordre.
 
 Le plafond des appels fournisseurs est de 6,5 secondes, dont 2 secondes maximum par appel. L’annulation arrête la boucle. Les prix de groupe restent dans la devise du fournisseur. La réservation classique du Congo reste accessible avec le scénario dédié sans paramètre country.
 
-### Parcours par pays sur DEV
+### Parcours par pays sur DEV et DESIGN
 
 Conserver le même code ISO (CG, FR ou LB) de la recherche au billet. Envoyer `country` une seule fois dans la query ou, pour un POST, dans le corps JSON. Cette règle couvre search, prices, holds, orders (y compris notification et renouvellement), trips, tickets et retry. Le relais authentifié conserve X-Bus-Owner après la recherche. Une référence hors réseau est refusée. Le prix est relu dans la devise du fournisseur avant le blocage. Le paiement simulé signé déclenche la commande fournisseur avec une clé d’idempotence et un billet par voyageur. Les données locales sont séparées par pays, site et fournisseur. Aucun règlement réel ni écriture comptable pour ce parcours.
 
@@ -60,3 +60,9 @@ La confirmation transmet le contact acheteur à POST /api/public/bus/orders. Le 
 L’enregistrement de la commande, des billets et de la demande d’envoi est atomique. Après validation SQLite, le service transactionnel Resend utilise une clé d’idempotence stable par commande. Une nouvelle confirmation restitue la commande et son état sans envoi supplémentaire. Le champ emailStatus distingue pending, sent (accepté par le prestataire) et failed. La relance explicite POST /api/public/bus/retry utilise uniquement le blocage du propriétaire, sans changement de destinataire. Une tentative interrompue devient relançable après une minute. La page Mes voyages montre l’état après rechargement.
 
 Le lien personnel utilise une valeur aléatoire de 32 octets dans le fragment de l’URL, supprimé par la page et transmis dans le corps de POST /api/public/bus/tickets. L’accès invité est limité à la seule commande liée. Pour une commande connectée, le compte doit également correspondre. L’accès expire 24 heures après l’arrivée. La valeur de vérification est une empreinte, et les données de livraison en clair sont supprimées après acceptation. Ne jamais journaliser de corps de requête, de lien personnel ou d’adresse dans les preuves.
+
+### Paiement fournisseur sur les deux environnements de recette
+
+Les deux relais vérifiés par DNS peuvent ouvrir une commande avec pays. La page de paiement soumet checkoutSession et confirmPayment à orders avec le pays et le propriétaire de session. L’API vérifie la signature, le réseau, le propriétaire, l’origine du paiement et l’expiration. Le GET de la page affiche le montant signé avec confirmPayment=false. Seul un POST de même origine demande la confirmation simulée. La clé reste dans l’API. Les liens de paiement et de dossier conservent le site de la commande. Les workers de confirmation doivent utiliser cette version.
+
+Pour télécharger le dossier, envoyer Accept application/pdf à orders avec orderReference ou à tickets avec le jeton personnel. Les mêmes contrôles de session sont appliqués. La réponse peut être text/plain pour les caractères non couverts par le PDF.
