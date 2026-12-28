@@ -73,6 +73,9 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  await call('prices',{...q,country:wrong},undefined,owner,404);
  const hold=await call('holds',{},q,owner,201);
  expect(hold.query.country).toBe(country);
+ // This database belongs exclusively to the HTTP supplier, outside the order store.
+ const inventory=db.prepare('SELECT seats FROM holds WHERE supplier=? AND ref=?');
+ expect(inventory.get(id,reference.split('~')[1])?.seats).toBe(2);
  expect((await call('prices',q)).availableSeats).toEqual(quote.availableSeats-2);
  const order={country,holdReference:hold.holdReference,checkoutRequired:true,passengers:['Test A','Test B'],email:'test@example.invalid'};
  await call('orders',{}, {...order,country:wrong},owner,404);
@@ -88,6 +91,9 @@ for(const country of ['CG','FR','LB'] as const) it(country+' rechecks price, hol
  for(let i=0;i<2;i++) await call('orders',{country},{notification,signature});
  const confirmed=await call('orders',{}, {country,orderReference});
  expect(confirmed.tickets).toHaveLength(2);
+ expect(inventory.get(id,reference.split('~')[1])).toBeUndefined();
+ expect(db.prepare('SELECT count(*) n FROM reservations WHERE supplier=? AND ref=? AND seats=2')
+   .get(id,reference.split('~')[1])?.n).toBe(1);
  expect(confirmed.departure.totalPrice).toBe(unitPrice*2);
  expect(confirmed.tickets[0].reference.startsWith(id+'~DEMO-')).toBe(true);
  expect((await call('prices',q)).availableSeats).toBe(quote.availableSeats-2);

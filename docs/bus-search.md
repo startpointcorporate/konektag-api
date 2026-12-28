@@ -14,7 +14,9 @@ La même API sert les quatre opérations. Le navigateur appelle le relais Web de
 
 Les relais Web DEV, DESIGN et production transmettent le code ISO du marché à `GET /api/public/bus/search?country=FR&origin=Paris&destination=Lyon&date=2099-12-24&travelers=3`. Le dispatcher existant choisit le réseau Frappe. Le filtre country_code sélectionne les fournisseurs du pays demandé sur ce site. Une configuration absente provoque une erreur sans repli vers un autre site.
 
-Les enregistrements Ticket Supplier doivent être de catégorie Transport, actifs et rattachés au pays demandé, indépendamment de is_demo. Le filtre de publication des établissements ne s’applique pas. Les transporteurs sont triés par sort_order puis par code. Le connecteur ticket-simulator vérifie la destination HTTPS et les références aux clés avant chaque requête. Seul ce protocole est actuellement autorisé. Un autre protocole demande un adaptateur validé côté serveur.
+Les enregistrements Ticket Supplier doivent être de catégorie Transport, actifs et rattachés au pays demandé, indépendamment de is_demo. Le filtre de publication des établissements ne s’applique pas. Les transporteurs sont triés par sort_order puis par code. La destination provient de api_url et search_path dans Ticket Supplier. La méthode GET transmet les critères en paramètres, POST en JSON. Le préfixe de chemin de la base est conservé. Aucune sélection par nom ou code de connecteur. Les réponses doivent respecter le contrat de recherche. Le compte System Manager qui configure la destination détermine où les identifiants sont envoyés.
+
+HTTPS obligatoire, sans redirection. Résolution IPv4 vérifiée à la connexion. Les services privés nécessitent le certificat correspondant monté dans ca.crt. Les services publics utilisent les autorités TLS de Node. Authentification None ou API Key and Secret via les projections ticket-<supplier_code> (api-key, api-secret).
 
 Avec `Accept: text/event-stream`, les messages JSON arrivent dans cet ordre.
 
@@ -36,6 +38,8 @@ Le dispatcher vérifie le routage à chaque requête. Chaque processus garde l�
 Installer la version du simulateur avec /v1/holds après contrôle du stock temporaire. Pour les reprises en arrière-plan, les workers booking et confirmation nécessitent BUS_NETWORK_WORKER=1, le volume partagé et les accès correspondant à leur rôle. Avant ouverture du parcours Web, vérifier les reprises et la transmission du pays jusque dans le retour de paiement simulé.
 
 Sur Core, `bash services/ticket-simulator/mount-client.sh` vérifie les neuf références et simule le montage Kubernetes. L’option `--apply` recrée le pod API et demande une fenêtre d’intervention. Le volume projeté en lecture seule contient le certificat de confiance et les entrées api-key et api-secret des neuf fournisseurs. Aucun accès à l’API Kubernetes depuis le conteneur. Vérifier la disponibilité du pod avant de livrer le client DEV. Aucun changement de rôle Frappe nécessaire.
+
+Le stock est géré par chaque fournisseur. Dans le simulateur, les blocages et réservations sont enregistrés dans SQLite (/data/simulator.db). Frappe fournit uniquement le répertoire. La convention HTTP est un POST sur holds dans le répertoire de booking_path, puis un POST vers booking_path pour confirmer. Le cache de l’annuaire ne contient aucune disponibilité.
 
 ## Recherche historique sans pays
 

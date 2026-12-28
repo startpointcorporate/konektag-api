@@ -39,6 +39,11 @@ test('supplier isolation, bus contract, inventory and retries',async t=>{
     const blocked=await call(id,'holds',hold,201);
     assert.deepEqual(await call(id,'holds',hold),blocked);
     assert.equal((await search(query)).departures[0].availableSeats,p.capacity-3);
+    assert.equal(db.prepare('SELECT seats FROM holds WHERE supplier=? AND ref=?').get(id,reference).seats,3);
+    const last={...hold,travelers:p.capacity-3,totalPrice:p.price*(p.capacity-3)};
+    const attempts=await Promise.all([0,1].map(i=>call(id,'holds',last,null,id,'last-seat-'+i)));
+    assert.deepEqual(attempts.sort(),[201,409]);
+    assert.deepEqual((await search({...query,travelers:1})).departures,[]);
     now+=6000;
     assert.equal((await search(query)).departures[0].availableSeats,p.capacity);
     const result=await call(id,'bookings',req,201);
