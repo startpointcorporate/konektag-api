@@ -13,6 +13,9 @@ export interface BusSearchRequest {
 export interface BusProviderDeparture {
   reference: string;
   carrier: string;
+  logoUrl?: string;
+  photoUrl?: string;
+  photoIndicative?: boolean;
   departureTime: string;
   arrivalTime: string;
   boardingPoint?: string;

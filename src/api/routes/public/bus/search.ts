@@ -87,7 +87,15 @@ export const GET:RouteHandler=async ctx=>{
     const signal = ctx.request.signal;
     try {
       const lookup = AbortSignal.any([signal,AbortSignal.timeout(2500)]);
-      const carriers = await discoverSuppliers(country,lookup);
+      const directory = await discoverSuppliers(country,lookup);
+      // The Web relay opts in when its version supports media. Never mutate the shared directory.
+      const carriers = ctx.request.headers.get('x-bus-media') === '1' ? directory : directory.map(carrier => ({
+        ...carrier,
+        async search(request: BusSearchRequest, abort: AbortSignal) {
+          const result = await carrier.search(request,abort);
+          return {...result, departures: result.departures.map(({logoUrl,photoUrl,photoIndicative,...offer})=>offer)};
+        },
+      }));
       lookup.throwIfAborted();
       if (ctx.request.headers.get('accept')?.includes('text/event-stream'))
         return supplierStream(carriers,query,signal);
