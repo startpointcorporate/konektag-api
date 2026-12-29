@@ -37,3 +37,5 @@ Pour contrôler chaque compagnie avec des réservations immédiatement annulées
 ```sh
 sudo -n k3s kubectl -n konektag-api exec -i deploy/ticket-simulator -- node --input-type=module <smoke.mjs
 ```
+
+Les départs fictifs fournissent directement amenities, photoUrl et photoIndicative. Les images relatives sont des ressources de démonstration du Web. La première offre alterne de véhicule selon la date et ne confirme pas la recharge USB les jours impairs. La deuxième utilise une photo indicative et la troisième ne fournit pas de photo. Aucune saisie d’offre dans Frappe.

@@ -4,6 +4,13 @@ import { resolveKonektagSite, konektagFrappeSite } from '../../../application/sh
 import type { Carrier } from '../../../application/bus/progress.ts';
 import type { BusSearchRequest, BusHold } from '../../../application/bus/contracts.ts';
 
+import { amenityKeys, type BusAmenities } from '../../../application/bus/contracts.ts';
+
+export function confirmations(source:unknown):BusAmenities {
+  const values = source && typeof source==='object' ? source as Record<string,unknown> : {};
+  return Object.fromEntries(amenityKeys.map(key=>[key,values[key]===true || values[key]===1])) as BusAmenities;
+}
+
 const fields = ['supplier_code','display_name','api_url','search_path','search_method',
   'auth_mode','k8s_secret_name','api_key_name','api_secret_name','timeout_seconds','currency','sort_order',
   'booking_path','enabled','is_demo','country_code','ticket_category'];
@@ -23,9 +30,22 @@ const row = z.object({
   ticket_category:z.literal('Transport'),
 });
 type Supplier = z.infer<typeof row>;
+function supplierPhoto(value:unknown,s:Supplier) {
+  if (typeof value !== 'string') return;
+  if (s.is_demo && /^\/assets\/bus\/coach-(blue|orange)\.webp$/.test(value)) return value;
+  try {
+    const url=new URL(value);
+    if (url.protocol==='https:' && url.origin===new URL(s.api_url).origin &&
+        !url.username && !url.password && !url.search && !url.hash &&
+        !url.hostname.endsWith('.local') && !url.pathname.startsWith('/private/') &&
+        /^\/[\w./-]+\.(png|jpe?g|webp)$/i.test(url.pathname)) return url.href;
+  } catch { /* Optional, malformed photo. */ }
+}
 const payload = z.object({
   partial:z.boolean(), warnings:z.array(z.string()).max(50),
   departures:z.array(z.object({
+    amenities:z.unknown().optional(), photoUrl:z.unknown().optional(), photoIndicative:z.unknown().optional(),
+    ...Object.fromEntries(amenityKeys.map(key=>[key,z.unknown().optional()])),
     reference:z.string().regex(/^[a-zA-Z0-9:_-]{1,150}$/), carrier:z.string().max(140),
     departureTime:z.string().datetime({offset:true}), arrivalTime:z.string().datetime({offset:true}),
     boardingPoint:z.string().max(140).optional(), arrivalPoint:z.string().max(140).optional(),
@@ -77,17 +97,22 @@ export function ticketCarriers(records: unknown[], country: string, post: Suppli
         return {travelCode:booking.bookingReference,price:{supplierReference:booking.bookingReference,
           currency:booking.currency,lines:booking.tickets.map(reference=>({reference,gross:unit,paid:unit}))}};
       },
-      async search(query: BusSearchRequest,signal: AbortSignal) {
+      async search(query: BusSearchRequest,signal: AbortSignal,details=false) {
         supplierEndpoint(s);
         const result = payload.parse(await post(s,{...query,country},signal));
-        for (const offer of result.departures) {
+        const departures = result.departures.map(raw=>{
+          const {amenities,photoUrl:source,photoIndicative,...offer}=raw;
           if (offer.currency !== s.currency || Date.parse(offer.arrivalTime) <= Date.parse(offer.departureTime))
             throw Error('INVALID_SUPPLIER_OFFER');
-          offer.carrier = s.display_name;
-          if (logoUrl) Object.assign(offer,{logoUrl});
-          if (photoUrl) Object.assign(offer,{photoUrl,photoIndicative:true});
-        }
-        return {...result,warnings:result.partial ? ['PARTIAL_SUPPLIER'] : []};
+          const values = confirmations(amenities ?? raw);
+          for (const key of amenityKeys) Reflect.deleteProperty(offer,key);
+          const image = details && supplierPhoto(source,s);
+          return {...offer,carrier:s.display_name,...(logoUrl && {logoUrl}),
+            ...(details && {amenities:values}),
+            ...(image ? {photoUrl:image,photoIndicative:photoIndicative!==false}
+              : photoUrl ? {photoUrl,photoIndicative:true} : {})};
+        });
+        return {...result,departures,warnings:result.partial ? ['PARTIAL_SUPPLIER'] : []};
       },
     };
   });
@@ -144,6 +169,7 @@ export async function supplierDirectory(country:string, signal:AbortSignal) {
 }
 
 export type TicketCarrier = ReturnType<typeof ticketCarriers>[number];
-export async function discoverSuppliers(country: string, signal: AbortSignal):Promise<Carrier[]> {
-  return (await supplierDirectory(country, signal)).carriers;
+export async function discoverSuppliers(country: string, signal: AbortSignal,details=false):Promise<Carrier[]> {
+  const {carriers}=await supplierDirectory(country, signal);
+  return details ? carriers.map(c=>({...c,search:(q,abort)=>c.search(q,abort,true)})) : carriers;
 }

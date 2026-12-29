@@ -87,7 +87,9 @@ export const GET:RouteHandler=async ctx=>{
     const signal = ctx.request.signal;
     try {
       const lookup = AbortSignal.any([signal,AbortSignal.timeout(2500)]);
-      const directory = await discoverSuppliers(country,lookup);
+      const directory = ctx.request.headers.get('x-bus-offers') === '1'
+        ? await discoverSuppliers(country,lookup,true)
+        : await discoverSuppliers(country,lookup);
       // The Web relay opts in when its version supports media. Never mutate the shared directory.
       const carriers = ctx.request.headers.get('x-bus-media') === '1' ? directory : directory.map(carrier => ({
         ...carrier,

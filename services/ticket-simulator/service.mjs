@@ -11,6 +11,18 @@ export const suppliers = new Map(Object.entries(networks).flatMap(([region, rout
       price: route.prices[index], hour: [7,10,14][index], capacity: [8,12,6][index] }
   ])));
 
+// Explicit fixtures for individual scheduled services, independent of the carrier name.
+export function demoDetails(index,date) {
+  const alternate = Number(date.slice(-2))%2===1;
+  return [
+    {photoUrl:alternate?'/assets/bus/coach-orange.webp':'/assets/bus/coach-blue.webp',photoIndicative:false,
+      amenities:{air_conditioning:true,wifi:true,usb_charging:!alternate,reclining_seats:true}},
+    {photoUrl:'/assets/bus/coach-orange.webp',photoIndicative:true,
+      amenities:{air_conditioning:true,onboard_toilets:true}},
+    {amenities:{usb_charging:true,reclining_seats:true}},
+  ][index];
+}
+
 const normalize = s => s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/[- ]+/g,' ');
 function departure(date, hour, timeZone) {
   const local = Date.parse(date + 'T' + String(hour).padStart(2,'0') + ':00:00Z');
@@ -93,7 +105,7 @@ export function handler(db, credentials, now = Date.now) {
         if (scenario === 'unavailable') return fail(503,'SUPPLIER_UNAVAILABLE');
         const partial = scenario === 'partial';
         const departures = valid && start > timestamp && scenario !== 'empty' && availableSeats >= travelers
-          ? [{reference:ref,carrier:p.carrier,departureTime:new Date(start).toISOString(),
+          ? [{...demoDetails(p.index,date),reference:ref,carrier:p.carrier,departureTime:new Date(start).toISOString(),
               arrivalTime:new Date(end).toISOString(),boardingPoint:p.cities[from],arrivalPoint:p.cities[to],
               availableSeats,currency:p.currency,unitPrice:p.price}] : [];
         return send(200,{departures,partial,warnings:partial ? ['DEMO_PARTIAL'] : []});
