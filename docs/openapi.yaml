@@ -11924,6 +11924,20 @@ paths:
                       photoUrl:
                         type: string
                         format: uri
+                      amenities:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          air_conditioning:
+                            type: boolean
+                          wifi:
+                            type: boolean
+                          usb_charging:
+                            type: boolean
+                          reclining_seats:
+                            type: boolean
+                          onboard_toilets:
+                            type: boolean
                       photoIndicative:
                         type: boolean
                         description: Illustrative fleet photo
@@ -12203,6 +12217,20 @@ paths:
                           photoUrl:
                             type: string
                             format: uri
+                          amenities:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              air_conditioning:
+                                type: boolean
+                              wifi:
+                                type: boolean
+                              usb_charging:
+                                type: boolean
+                              reclining_seats:
+                                type: boolean
+                              onboard_toilets:
+                                type: boolean
                           photoIndicative:
                             type: boolean
                             description: Illustrative fleet photo
@@ -12598,6 +12626,20 @@ paths:
                   photoUrl:
                     type: string
                     format: uri
+                  amenities:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      air_conditioning:
+                        type: boolean
+                      wifi:
+                        type: boolean
+                      usb_charging:
+                        type: boolean
+                      reclining_seats:
+                        type: boolean
+                      onboard_toilets:
+                        type: boolean
                   photoIndicative:
                     type: boolean
                     description: Illustrative fleet photo
@@ -12968,6 +13010,20 @@ paths:
                             photoUrl:
                               type: string
                               format: uri
+                            amenities:
+                              type: object
+                              additionalProperties: false
+                              properties:
+                                air_conditioning:
+                                  type: boolean
+                                wifi:
+                                  type: boolean
+                                usb_charging:
+                                  type: boolean
+                                reclining_seats:
+                                  type: boolean
+                                onboard_toilets:
+                                  type: boolean
                             photoIndicative:
                               type: boolean
                               description: Illustrative fleet photo
@@ -13066,6 +13122,20 @@ paths:
                             photoUrl:
                               type: string
                               format: uri
+                            amenities:
+                              type: object
+                              additionalProperties: false
+                              properties:
+                                air_conditioning:
+                                  type: boolean
+                                wifi:
+                                  type: boolean
+                                usb_charging:
+                                  type: boolean
+                                reclining_seats:
+                                  type: boolean
+                                onboard_toilets:
+                                  type: boolean
                             photoIndicative:
                               type: boolean
                               description: Illustrative fleet photo
@@ -13164,6 +13234,20 @@ paths:
                             photoUrl:
                               type: string
                               format: uri
+                            amenities:
+                              type: object
+                              additionalProperties: false
+                              properties:
+                                air_conditioning:
+                                  type: boolean
+                                wifi:
+                                  type: boolean
+                                usb_charging:
+                                  type: boolean
+                                reclining_seats:
+                                  type: boolean
+                                onboard_toilets:
+                                  type: boolean
                             photoIndicative:
                               type: boolean
                               description: Illustrative fleet photo
@@ -13329,6 +13413,20 @@ paths:
                       photoUrl:
                         type: string
                         format: uri
+                      amenities:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          air_conditioning:
+                            type: boolean
+                          wifi:
+                            type: boolean
+                          usb_charging:
+                            type: boolean
+                          reclining_seats:
+                            type: boolean
+                          onboard_toilets:
+                            type: boolean
                       photoIndicative:
                         type: boolean
                         description: Illustrative fleet photo
@@ -13577,6 +13675,20 @@ paths:
                             photoUrl:
                               type: string
                               format: uri
+                            amenities:
+                              type: object
+                              additionalProperties: false
+                              properties:
+                                air_conditioning:
+                                  type: boolean
+                                wifi:
+                                  type: boolean
+                                usb_charging:
+                                  type: boolean
+                                reclining_seats:
+                                  type: boolean
+                                onboard_toilets:
+                                  type: boolean
                             photoIndicative:
                               type: boolean
                               description: Illustrative fleet photo
@@ -13693,6 +13805,20 @@ paths:
                             photoUrl:
                               type: string
                               format: uri
+                            amenities:
+                              type: object
+                              additionalProperties: false
+                              properties:
+                                air_conditioning:
+                                  type: boolean
+                                wifi:
+                                  type: boolean
+                                usb_charging:
+                                  type: boolean
+                                reclining_seats:
+                                  type: boolean
+                                onboard_toilets:
+                                  type: boolean
                             photoIndicative:
                               type: boolean
                               description: Illustrative fleet photo
@@ -13819,6 +13945,20 @@ paths:
                             photoUrl:
                               type: string
                               format: uri
+                            amenities:
+                              type: object
+                              additionalProperties: false
+                              properties:
+                                air_conditioning:
+                                  type: boolean
+                                wifi:
+                                  type: boolean
+                                usb_charging:
+                                  type: boolean
+                                reclining_seats:
+                                  type: boolean
+                                onboard_toilets:
+                                  type: boolean
                             photoIndicative:
                               type: boolean
                               description: Illustrative fleet photo

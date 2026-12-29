@@ -10,7 +10,11 @@ export interface BusSearchRequest {
   scenario: BusSearchScenario;
 }
 
+export const amenityKeys = ['air_conditioning','wifi','usb_charging','reclining_seats','onboard_toilets'] as const;
+export type BusAmenities = Record<typeof amenityKeys[number],boolean>;
+
 export interface BusProviderDeparture {
+  amenities?: BusAmenities;
   reference: string;
   carrier: string;
   logoUrl?: string;
