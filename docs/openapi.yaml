@@ -11918,6 +11918,15 @@ paths:
                         type: string
                       carrier:
                         type: string
+                      logoUrl:
+                        type: string
+                        format: uri
+                      photoUrl:
+                        type: string
+                        format: uri
+                      photoIndicative:
+                        type: boolean
+                        description: Illustrative fleet photo
                       departureTime:
                         type: string
                         format: date-time
@@ -12188,6 +12197,15 @@ paths:
                             type: string
                           carrier:
                             type: string
+                          logoUrl:
+                            type: string
+                            format: uri
+                          photoUrl:
+                            type: string
+                            format: uri
+                          photoIndicative:
+                            type: boolean
+                            description: Illustrative fleet photo
                           departureTime:
                             type: string
                             format: date-time
@@ -12574,6 +12592,15 @@ paths:
                     type: string
                   carrier:
                     type: string
+                  logoUrl:
+                    type: string
+                    format: uri
+                  photoUrl:
+                    type: string
+                    format: uri
+                  photoIndicative:
+                    type: boolean
+                    description: Illustrative fleet photo
                   departureTime:
                     type: string
                     format: date-time
@@ -12935,6 +12962,15 @@ paths:
                               type: string
                             carrier:
                               type: string
+                            logoUrl:
+                              type: string
+                              format: uri
+                            photoUrl:
+                              type: string
+                              format: uri
+                            photoIndicative:
+                              type: boolean
+                              description: Illustrative fleet photo
                             departureTime:
                               type: string
                               format: date-time
@@ -13024,6 +13060,15 @@ paths:
                               type: string
                             carrier:
                               type: string
+                            logoUrl:
+                              type: string
+                              format: uri
+                            photoUrl:
+                              type: string
+                              format: uri
+                            photoIndicative:
+                              type: boolean
+                              description: Illustrative fleet photo
                             departureTime:
                               type: string
                               format: date-time
@@ -13113,6 +13158,15 @@ paths:
                               type: string
                             carrier:
                               type: string
+                            logoUrl:
+                              type: string
+                              format: uri
+                            photoUrl:
+                              type: string
+                              format: uri
+                            photoIndicative:
+                              type: boolean
+                              description: Illustrative fleet photo
                             departureTime:
                               type: string
                               format: date-time
@@ -13269,6 +13323,15 @@ paths:
                         type: string
                       carrier:
                         type: string
+                      logoUrl:
+                        type: string
+                        format: uri
+                      photoUrl:
+                        type: string
+                        format: uri
+                      photoIndicative:
+                        type: boolean
+                        description: Illustrative fleet photo
                       departureTime:
                         type: string
                         format: date-time
@@ -13508,6 +13571,15 @@ paths:
                               type: string
                             carrier:
                               type: string
+                            logoUrl:
+                              type: string
+                              format: uri
+                            photoUrl:
+                              type: string
+                              format: uri
+                            photoIndicative:
+                              type: boolean
+                              description: Illustrative fleet photo
                             departureTime:
                               type: string
                               format: date-time
@@ -13615,6 +13687,15 @@ paths:
                               type: string
                             carrier:
                               type: string
+                            logoUrl:
+                              type: string
+                              format: uri
+                            photoUrl:
+                              type: string
+                              format: uri
+                            photoIndicative:
+                              type: boolean
+                              description: Illustrative fleet photo
                             departureTime:
                               type: string
                               format: date-time
@@ -13732,6 +13813,15 @@ paths:
                               type: string
                             carrier:
                               type: string
+                            logoUrl:
+                              type: string
+                              format: uri
+                            photoUrl:
+                              type: string
+                              format: uri
+                            photoIndicative:
+                              type: boolean
+                              description: Illustrative fleet photo
                             departureTime:
                               type: string
                               format: date-time

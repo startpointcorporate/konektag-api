@@ -7,12 +7,19 @@ import type { BusSearchRequest, BusHold } from '../../../application/bus/contrac
 const fields = ['supplier_code','display_name','api_url','search_path','search_method',
   'auth_mode','k8s_secret_name','api_key_name','api_secret_name','timeout_seconds','currency','sort_order',
   'booking_path','enabled','is_demo','country_code','ticket_category'];
+const mediaFields = ['marketplace_logo','marketplace_fleet_photo'];
+function publicImage(origin:string, path:unknown) {
+  if (!/^https:\/\/(congo|europe|liban)\.erp\.konektag\.eu$/.test(origin) ||
+      typeof path !== 'string' || !/^\/files\/[\w -][\w .-]*\.(png|jpe?g|webp)$/i.test(path)) return;
+  return new URL(path,origin).href;
+}
 const row = z.object({
   supplier_code:z.string().regex(/^[a-z][a-z0-9-]{1,63}$/), display_name:z.string().trim().min(1).max(140),
   booking_path:z.string().nullish(), api_url:z.string(), search_path:z.string(), search_method:z.string(),
   auth_mode:z.string(), k8s_secret_name:z.string().nullish(), api_key_name:z.string().nullish(), api_secret_name:z.string().nullish(),
   timeout_seconds:z.number().int().positive(), currency:z.string().regex(/^[A-Z]{3}$/),
   sort_order:z.number().int(), enabled:z.literal(1), is_demo:z.union([z.literal(0),z.literal(1)]), country_code:z.string(),
+  marketplace_logo:z.unknown(), marketplace_fleet_photo:z.unknown(),
   ticket_category:z.literal('Transport'),
 });
 type Supplier = z.infer<typeof row>;
@@ -28,12 +35,14 @@ const payload = z.object({
 });
 
 export type SupplierPost = (s:Supplier, query:object, signal:AbortSignal, path?:string, token?:string)=>Promise<unknown>;
-export function ticketCarriers(records: unknown[], country: string, post: SupplierPost = requestSupplier) {
+export function ticketCarriers(records: unknown[], country: string, post: SupplierPost = requestSupplier, origin = '') {
   if (records.length > 100) throw Error('INVALID_SUPPLIER_DIRECTORY');
   const seen = new Set<string>();
   return records.map(value=>row.parse(value)).sort((a,b)=>a.sort_order-b.sort_order ||
     a.supplier_code.localeCompare(b.supplier_code)).map(s=>{
     const id = s.supplier_code;
+    const logoUrl = publicImage(origin,s.marketplace_logo);
+    const photoUrl = publicImage(origin,s.marketplace_fleet_photo);
     if (s.country_code !== country || seen.has(id)) throw Error('INVALID_SUPPLIER_DIRECTORY');
     seen.add(id);
     function bookingPath() {
@@ -75,6 +84,8 @@ export function ticketCarriers(records: unknown[], country: string, post: Suppli
           if (offer.currency !== s.currency || Date.parse(offer.arrivalTime) <= Date.parse(offer.departureTime))
             throw Error('INVALID_SUPPLIER_OFFER');
           offer.carrier = s.display_name;
+          if (logoUrl) Object.assign(offer,{logoUrl});
+          if (photoUrl) Object.assign(offer,{photoUrl,photoIndicative:true});
         }
         return {...result,warnings:result.partial ? ['PARTIAL_SUPPLIER'] : []};
       },
@@ -91,11 +102,17 @@ async function readDirectory(route:Route,country:string) {
   // A disconnected caller must not cancel the refresh for other requests.
   const signal = AbortSignal.timeout(2500);
   const site = konektagFrappeSite(route,process.env,(url,init)=>fetch(url,{...init,signal,redirect:'error'}));
-  const rows = await site.list('Ticket Supplier',[
+  const list = (columns:string[]) => site.list('Ticket Supplier',[
     ['enabled','=',1],['ticket_category','=','Transport'],
     ['country_code','=',country],
-  ],fields,101,'sort_order asc');
-  return ticketCarriers(rows,country);
+  ],columns,101,'sort_order asc');
+  // Sites migrate independently. Older Frappe schemas reject unknown columns.
+  const rows = await list([...fields,...mediaFields]).catch(error=>{
+    if (error?.code !== 'SITE_REJECTED') throw error;
+    return list(fields);
+  });
+  const origin = 'https://' + site.host;
+  return ticketCarriers(rows,country,requestSupplier,origin);
 }
 
 export async function supplierDirectory(country:string, signal:AbortSignal) {

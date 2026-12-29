@@ -134,3 +134,43 @@ it('uses each configured base URL and search path without a connector or naming 
  expect((await visitSuppliers(carriers,q,signal,()=>{})).departures).toHaveLength(2);
  expect(calls).toEqual(['POST https://north.example.org/api/routes/0','GET https://south.example.org/api/routes/1']);
 });
+
+it('projects only public supplier images and preserves offers across media changes', async()=>{
+ const origin='https://europe.erp.konektag.eu';
+ for (const path of [null,'/files/a.png','/files/b.webp',null,'/private/files/a.png','https://other.test/files/a.png','/files/../a.png']) {
+   const [carrier]=ticketCarriers([{...fixture(1),marketplace_logo:path,marketplace_fleet_photo:path}],
+     'FR',async()=>offer,origin);
+   const {departures}=await visitSuppliers([carrier],q,signal,()=>{});
+   expect(departures[0].totalPrice).toBe(50);
+   const url=path?.startsWith('/files/') && !path.includes('..') ? origin+path : undefined;
+   expect(departures[0].logoUrl).toBe(url);
+   expect(departures[0].photoUrl).toBe(url);
+   expect(departures[0].photoIndicative).toBe(url ? true : undefined);
+ }
+});
+
+it('refreshes media once per site after 60s and supports pre-migration sites', async()=>{
+ vi.stubEnv('MARKETPLACE_TRANSACTION_MERCHANTS',JSON.stringify({'konektag-fr':{site:'MEDIA'}}));
+ vi.stubEnv('MARKETPLACE_FRAPPE_MEDIA_URL','https://europe.erp.konektag.eu');
+ vi.stubEnv('MARKETPLACE_FRAPPE_MEDIA_API_KEY','fixture');
+ vi.stubEnv('MARKETPLACE_FRAPPE_MEDIA_API_SECRET','fixture');
+ const resolve=sites.resolveKonektagSite;
+ vi.spyOn(sites,'resolveKonektagSite').mockImplementation(code=>resolve(code,{database:{query:async()=>({rows:[{payment_country:code}]})}}));
+ let logo:string|null=null;
+ const read=vi.fn(async()=>Response.json({data:[{...fixture(1),marketplace_logo:logo}]}));
+ read.mockResolvedValueOnce(Response.json({},{status:403}));
+ vi.stubGlobal('fetch',read);
+ const now=vi.spyOn(Date,'now').mockReturnValue(1000);
+ const first=await discoverSuppliers('FR',signal);
+ expect(first).toHaveLength(1);
+ expect(read).toHaveBeenCalledTimes(2);
+ for(const [index,path] of ['/files/a.png','/files/b.png',null].entries()){
+   logo=path;
+   now.mockReturnValue(60999+index*60000);
+   await discoverSuppliers('FR',signal);
+   expect(read).toHaveBeenCalledTimes(2+index);
+   now.mockReturnValue(61000+index*60000);
+   await discoverSuppliers('FR',signal);
+   expect(read).toHaveBeenCalledTimes(3+index);
+ }
+});

@@ -17,6 +17,9 @@ const departure = {
   properties: {
     reference: { type: 'string' },
     carrier: { type: 'string' },
+    logoUrl: { type: 'string', format: 'uri' },
+    photoUrl: { type: 'string', format: 'uri' },
+    photoIndicative: { type: 'boolean', description: 'Illustrative fleet photo' },
     departureTime: { type: 'string', format: 'date-time' },
     arrivalTime: { type: 'string', format: 'date-time' },
     boardingPoint: { type: 'string' },
