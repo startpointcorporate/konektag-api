@@ -11923,7 +11923,7 @@ paths:
                         format: uri
                       photoUrl:
                         type: string
-                        format: uri
+                        format: uri-reference
                       amenities:
                         type: object
                         additionalProperties: false
@@ -12216,7 +12216,7 @@ paths:
                             format: uri
                           photoUrl:
                             type: string
-                            format: uri
+                            format: uri-reference
                           amenities:
                             type: object
                             additionalProperties: false
@@ -12625,7 +12625,7 @@ paths:
                     format: uri
                   photoUrl:
                     type: string
-                    format: uri
+                    format: uri-reference
                   amenities:
                     type: object
                     additionalProperties: false
@@ -13009,7 +13009,7 @@ paths:
                               format: uri
                             photoUrl:
                               type: string
-                              format: uri
+                              format: uri-reference
                             amenities:
                               type: object
                               additionalProperties: false
@@ -13121,7 +13121,7 @@ paths:
                               format: uri
                             photoUrl:
                               type: string
-                              format: uri
+                              format: uri-reference
                             amenities:
                               type: object
                               additionalProperties: false
@@ -13233,7 +13233,7 @@ paths:
                               format: uri
                             photoUrl:
                               type: string
-                              format: uri
+                              format: uri-reference
                             amenities:
                               type: object
                               additionalProperties: false
@@ -13412,7 +13412,7 @@ paths:
                         format: uri
                       photoUrl:
                         type: string
-                        format: uri
+                        format: uri-reference
                       amenities:
                         type: object
                         additionalProperties: false
@@ -13674,7 +13674,7 @@ paths:
                               format: uri
                             photoUrl:
                               type: string
-                              format: uri
+                              format: uri-reference
                             amenities:
                               type: object
                               additionalProperties: false
@@ -13804,7 +13804,7 @@ paths:
                               format: uri
                             photoUrl:
                               type: string
-                              format: uri
+                              format: uri-reference
                             amenities:
                               type: object
                               additionalProperties: false
@@ -13944,7 +13944,7 @@ paths:
                               format: uri
                             photoUrl:
                               type: string
-                              format: uri
+                              format: uri-reference
                             amenities:
                               type: object
                               additionalProperties: false

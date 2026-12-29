@@ -18,7 +18,7 @@ const departure = {
     reference: { type: 'string' },
     carrier: { type: 'string' },
     logoUrl: { type: 'string', format: 'uri' },
-    photoUrl: { type: 'string', format: 'uri' },
+    photoUrl: { type: 'string', format: 'uri-reference' },
     amenities: { type:'object', additionalProperties:false, properties:Object.fromEntries(
       ['air_conditioning','wifi','usb_charging','reclining_seats','onboard_toilets'].map(key=>[key,{type:'boolean'}])) },
     photoIndicative: { type: 'boolean', description: 'Illustrative fleet photo' },

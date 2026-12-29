@@ -72,7 +72,7 @@ export function createBusSearchHandler(service?: BusSearchService): RouteHandler
   };
 }
 
-import { discoverSuppliers, departureSuppliers } from '../../../../infrastructure/adapters/bus/ticket-suppliers.ts';
+import { discoverSuppliers } from '../../../../infrastructure/adapters/bus/ticket-suppliers.ts';
 import { isSearchRelay } from '../../../../infrastructure/adapters/bus/registry.ts';
 import { providersFor } from '../../../../infrastructure/adapters/bus/registry.ts';
 export const GET:RouteHandler=async ctx=>{
@@ -88,7 +88,7 @@ export const GET:RouteHandler=async ctx=>{
     try {
       const lookup = AbortSignal.any([signal,AbortSignal.timeout(2500)]);
       const directory = ctx.request.headers.get('x-bus-offers') === '1'
-        ? await departureSuppliers(country,query.date,lookup)
+        ? await discoverSuppliers(country,lookup,true)
         : await discoverSuppliers(country,lookup);
       // The Web relay opts in when its version supports media. Never mutate the shared directory.
       const carriers = ctx.request.headers.get('x-bus-media') === '1' ? directory : directory.map(carrier => ({

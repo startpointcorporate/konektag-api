@@ -185,14 +185,17 @@ it('keeps the previous relay response unchanged for JSON and SSE on a shared dir
  }
 });
 
-it('matches departure and supplier together, with explicit confirmations only', async()=>{
+it('uses only supplier confirmations and vehicle photo, with a fleet fallback', async()=>{
  const origin='https://europe.erp.konektag.eu';
- const carriers=ticketCarriers([1,2,3].map(i=>({...fixture(i),marketplace_fleet_photo:'/files/fleet.png'})),
-   'FR',async()=>({...offer,departures:[{...offer.departures[0],wifi:true,usb_charging:'yes'}]}),origin);
- const rows=[{ticket_supplier:carriers[0].id,offer_reference:'a1',vehicle_reference:'V1',vehicle_photo:'/files/car.jpg',usb_charging:1},
-   {ticket_supplier:carriers[1].id,offer_reference:'a1',vehicle_photo:'/files/car.jpg',wifi:0}];
- const {departures:d}=await visitSuppliers(suppliers.withAssignments(carriers,rows,origin),q,signal,()=>{});
- expect(d[0]).toMatchObject({photoUrl:origin+'/files/car.jpg',photoIndicative:false,amenities:{usb_charging:true,wifi:false}});
- expect(d[1]).toMatchObject({photoIndicative:true,amenities:{wifi:false}});
- expect(d[2]).toMatchObject({photoIndicative:true,amenities:{wifi:true,usb_charging:false}});
+ const [carrier]=ticketCarriers([{...fixture(1),marketplace_fleet_photo:'/files/fleet.png'}],
+   'FR',async()=>({...offer,departures:[
+     {...offer.departures[0],wifi:true,usb_charging:'yes',photoUrl:'/assets/bus/coach-blue.webp',photoIndicative:false},
+     {...offer.departures[0],reference:'a2',amenities:{usb_charging:1},photoUrl:'https://other.invalid/private/a.png'},
+     {...offer.departures[0],reference:'a3'},
+   ]}),origin);
+ const {departures:d}=await carrier.search(q,signal,true);
+ expect(d[0]).toMatchObject({photoUrl:'/assets/bus/coach-blue.webp',photoIndicative:false,amenities:{usb_charging:false,wifi:true}});
+ expect(d[1]).toMatchObject({photoIndicative:true,photoUrl:origin+'/files/fleet.png',amenities:{wifi:false,usb_charging:true}});
+ expect(Object.values(d[2].amenities!)).not.toContain(true);
+ expect((await carrier.search(q,signal)).departures[0]).not.toHaveProperty('amenities');
 });
