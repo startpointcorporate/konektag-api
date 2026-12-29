@@ -19,9 +19,9 @@ function fixture(i:number) {
 const offer={partial:false,warnings:[],departures:[{carrier:'Bus',reference:'a1',currency:'EUR',unitPrice:25,
  availableSeats:3,departureTime:'2099-01-01T10:00:00Z',arrivalTime:'2099-01-01T12:00:00Z'}]};
 const signal=new AbortController().signal;
-function call(country:string,accept='text/event-stream'){
+function call(country:string,accept='text/event-stream',media=false){
  const url=new URL('https://api.test/api/public/bus/search?'+new URLSearchParams({...q,travelers:'2'})+'&country='+country);
- return GET({url,request:new Request(url,{headers:{accept}}),clientAddress:'127.0.0.1'} as any);
+ return GET({url,request:new Request(url,{headers:{accept,...(media && {'x-bus-media':'1'})}}),clientAddress:'127.0.0.1'} as any);
 }
 it('resolves the selected network and requests only eligible transport suppliers',async()=>{
  vi.stubEnv('MARKETPLACE_TRANSACTION_MERCHANTS',JSON.stringify({'konektag-fr':{site:'EUROPE'}}));
@@ -172,5 +172,15 @@ it('refreshes media once per site after 60s and supports pre-migration sites', a
    now.mockReturnValue(61000+index*60000);
    await discoverSuppliers('FR',signal);
    expect(read).toHaveBeenCalledTimes(3+index);
+ }
+});
+
+it('keeps the previous relay response unchanged for JSON and SSE on a shared directory',async()=>{
+ const carriers=ticketCarriers([{...fixture(1),marketplace_logo:'/files/logo.png'}],'FR',async()=>offer,'https://europe.erp.konektag.eu');
+ vi.spyOn(registry,'isSearchRelay').mockResolvedValue(true);
+ vi.spyOn(suppliers,'discoverSuppliers').mockResolvedValue(carriers);
+ for (const accept of ['application/json','text/event-stream']) {
+   expect(await (await call('FR',accept,true)).text()).toContain('/files/logo.png');
+   expect(await (await call('FR',accept)).text()).not.toContain('logoUrl');
  }
 });
